@@ -32,7 +32,6 @@
         <param name="config_filename" value="$(var config_filename)"/>
         <param name="se_config_filename" value="$(var se_config_filename)"/>
         <param name="csv_path" value="$(var csv_path)"/>
-        <param name="mesh_cutoff_z" type="float" value="$(var mesh_cutoff_z)"/>
         <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
         <param name="depth_sync_threshold" type="float" value="$(var depth_sync_threshold)"/>
         <param name="infrared_sync_threshold" type="float" value="$(var infrared_sync_threshold)"/>
@@ -53,7 +52,6 @@
         <param name="config_filename" value="$(var config_filename)"/>
         <param name="se_config_filename" value="$(var se_config_filename)"/>
         <param name="csv_path" value="$(var csv_path)"/>
-        <param name="mesh_cutoff_z" type="float" value="$(var mesh_cutoff_z)"/>
         <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
         <param name="depth_sync_threshold" type="float" value="$(var depth_sync_threshold)"/>
         <param name="infrared_sync_threshold" type="float" value="$(var infrared_sync_threshold)"/>
@@ -74,7 +72,6 @@
         <param name="config_filename" value="$(var config_filename)"/>
         <param name="se_config_filename" value="$(var se_config_filename)"/>
         <param name="csv_path" value="$(var csv_path)"/>
-        <param name="mesh_cutoff_z" type="float" value="$(var mesh_cutoff_z)"/>
         <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
         <param name="depth_sync_threshold" type="float" value="$(var depth_sync_threshold)"/>
         <param name="infrared_sync_threshold" type="float" value="$(var infrared_sync_threshold)"/>
@@ -95,7 +92,6 @@
         <param name="config_filename" value="$(var config_filename)"/>
         <param name="se_config_filename" value="$(var se_config_filename)"/>
         <param name="csv_path" value="$(var csv_path)"/>
-        <param name="mesh_cutoff_z" type="float" value="$(var mesh_cutoff_z)"/>
         <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
         <param name="depth_sync_threshold" type="float" value="$(var depth_sync_threshold)"/>
         <param name="infrared_sync_threshold" type="float" value="$(var infrared_sync_threshold)"/>
@@ -116,7 +112,6 @@
         <param name="config_filename" value="$(var config_filename)"/>
         <param name="se_config_filename" value="$(var se_config_filename)"/>
         <param name="csv_path" value="$(var csv_path)"/>
-        <param name="mesh_cutoff_z" type="float" value="$(var mesh_cutoff_z)"/>
         <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
         <param name="depth_sync_threshold" type="float" value="$(var depth_sync_threshold)"/>
         <param name="infrared_sync_threshold" type="float" value="$(var infrared_sync_threshold)"/>
@@ -134,6 +129,18 @@
     </node>
 
     <node pkg="language_feature_node" exec="query_to_tensor" name="language_feature_node" if="$(var vision_language)">
+    </node>
+
+    <node pkg="okvis" exec="okvis_submap_republisher" name="submap_mesh_republisher" namespace="okvis">
+        <param name="visual_mesh_topic" value="submap_visual_mesh"/>
+        <param name="object_table_topic" value="submap_object_table"/>
+        <param name="language_query_topic" value="/language_processor/embedding"/>
+        <param name="pose_graph_topic" value="pose_graph"/>
+        <param name="output_topic" value="okvis_submap_mesh"/>
+        <param name="republish_service" value="republish_submap_meshes"/>
+        <param name="mesh_cutoff_service" value="set_mesh_cutoff"/>
+        <param name="mesh_cutoff_z" type="float" value="$(var mesh_cutoff_z)"/>
+        <param name="qos_depth" type="int" value="256"/>
     </node>
 
     <node pkg="rviz2" exec="rviz2" name="rviz2" namespace="okvis" args="-d $(find-pkg-share okvis)/config/rviz2/rviz2_okvis2x_config.rviz" if="$(var rviz)"/>

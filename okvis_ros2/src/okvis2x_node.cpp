@@ -86,7 +86,6 @@ class Okvis2xNode : public rclcpp::Node
   okvis::SupereightMapType::Config map_config_;
   okvis::SupereightMapType::DataConfigType data_config_;
   double imu_propagated_state_publishing_rate_ = 0.0;
-  double mesh_cutoff_z_ = std::numeric_limits<float>::max();
   double depth_sync_threshold_ = 0.06;
   double infrared_sync_threshold_ = 0.04;
   bool save_meshes = false;
@@ -170,9 +169,6 @@ void Okvis2xNode::read_parameters() {
   imu_propagated_state_publishing_rate_ = declare_parameter<double>(
       "imu_propagated_state_publishing_rate", 0.0);
   
-  mesh_cutoff_z_ =
-    declare_parameter<double>("mesh_cutoff_z", std::numeric_limits<float>::max());
-  
   save_meshes = declare_parameter<bool>("save_submap_meshes", false);
   
   csv_path = declare_parameter<std::string>("csv_path", "/tmp/");
@@ -202,7 +198,6 @@ void Okvis2xNode::init_ros(const std::string & /*executable_path*/) {
 
   // publisher
   publisher = std::make_unique<okvis::Publisher>(node);
-  publisher->setMeshCutoffZ(mesh_cutoff_z_);
 
   estimator.reset(new okvis::ThreadedSlam(parameters_, dBow_voc_dir, submap_config_));
   estimator->setBlocking(false);

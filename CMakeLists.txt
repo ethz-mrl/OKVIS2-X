@@ -472,8 +472,9 @@ if(BUILD_ROS2)
   find_package(cv_bridge REQUIRED)
   find_package(std_srvs REQUIRED)
   find_package(std_msgs REQUIRED)
-  find_package(language_feature_msgs REQUIRED)
+  find_package(okvis_msgs REQUIRED)
   find_package(sensor_msgs REQUIRED)
+  find_package(geometry_msgs REQUIRED)
   find_package(visualization_msgs REQUIRED)
   find_package(nav_msgs REQUIRED)
   find_package(Boost REQUIRED)
@@ -561,9 +562,10 @@ if(BUILD_ROS2)
     rosbag2_storage
     eigen3_cmake_module
     Eigen3
+    geometry_msgs
     sensor_msgs
     visualization_msgs
-    language_feature_msgs
+    okvis_msgs
     std_srvs
     nav_msgs
     pcl_conversions
@@ -589,9 +591,11 @@ if(BUILD_ROS2)
     Eigen3
     std_msgs
     std_srvs
+    geometry_msgs
     sensor_msgs
     visualization_msgs
     nav_msgs
+    okvis_msgs
     pcl_conversions
     message_filters
     cv_bridge
@@ -643,6 +647,26 @@ if(BUILD_ROS2)
     LIBRARY DESTINATION lib
     RUNTIME DESTINATION lib/${PROJECT_NAME}
   )
+
+  add_executable(okvis_submap_republisher okvis_ros2/src/submap_mesh_republisher.cpp)
+  target_compile_features(okvis_submap_republisher PUBLIC cxx_std_${OKVIS_CXX_STANDARD})
+  target_compile_options(okvis_submap_republisher
+    PUBLIC
+      ${OKVIS_PUBLIC_CXX_FLAGS}
+    PRIVATE
+      ${OKVIS_PRIVATE_CXX_FLAGS}
+  )
+  ament_target_dependencies(okvis_submap_republisher
+    geometry_msgs
+    okvis_msgs
+    rclcpp
+    nav_msgs
+    std_msgs
+    std_srvs
+    visualization_msgs
+  )
+  install(TARGETS okvis_submap_republisher DESTINATION lib/${PROJECT_NAME})
+
   # Realsense
   if(HAVE_LIBREALSENSE)
     add_executable(okvis_node_realsense_publisher okvis_ros2/src/okvis_node_realsense_publisher_main.cpp)

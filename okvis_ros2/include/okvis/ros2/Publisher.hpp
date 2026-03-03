@@ -34,6 +34,8 @@
 #include <geometry_msgs/msg/vector3_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <nav_msgs/msg/path.hpp>
+#include <okvis_msgs/msg/submap_object_table.hpp>
+#include <okvis_msgs/msg/submap_visual_mesh.hpp>
 #include <visualization_msgs/msg/marker.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
@@ -44,6 +46,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/imu.hpp>
+#include <std_msgs/msg/header.hpp>
 #include <std_srvs/srv/set_bool.hpp>
 #include <mutex>
 
@@ -173,26 +176,6 @@ class Publisher
                                         bool isMapFrame=false);
 
   /**
-   * @brief Set query (embedding) for VL queries
-   */
-  void setTextEmbeddingVector(const Descriptor& text_embedding_vector){text_embedding_vector_ = text_embedding_vector;}
-
-  /**
-   * @brief Set Mesh Publishing Mode (Colors or Activations)
-   */
-  void setMeshPublishingMode(const std::string& publishMode);
-
-  /**
-   * @brief Re-Publish meshes (if publishing mode has changed)
-   */
-  void republishMeshes();
-
-  /** 
-   * @brief Set Cutoff z value for published meshes
-   */
-  void setMeshCutoffZ(float z_max){mesh_cutoff_z_ = z_max;}
-
-  /**
    * @brief Publish auxiliary state obtained from IMU real-time propagation
    *        note: velocity and angular velocity needs to be expressed in child frame, i.e. "body"
    *        see http://docs.ros.org/en/noetic/api/nav_msgs/html/msg/Odometry.html
@@ -218,8 +201,12 @@ class Publisher
   rclcpp::Publisher<geometry_msgs::msg::TransformStamped>::SharedPtr pubTransform_;
   /// \brief The publisher for a robot / camera mesh.
   rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr pubMesh_;
-  /// \brief The publisher for submap meshes.
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr pubSubmapMesh_;
+  /// \brief The publisher for submap mesh data used by the visualization process.
+  rclcpp::Publisher<okvis_msgs::msg::SubmapVisualMesh>::SharedPtr pubSubmapVisualMesh_;
+  /// \brief The publisher for object descriptors used by the visualization process.
+  rclcpp::Publisher<okvis_msgs::msg::SubmapObjectTable>::SharedPtr pubSubmapObjectTable_;
+  /// \brief The publisher for keyframe poses used to realign submap meshes.
+  rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pubPoseGraph_;
   /// \brief The publisher for aligned points.
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubPointsAlignment_;
   /// \brief The publisher for the planned path.
@@ -251,19 +238,10 @@ class Publisher
   nav_msgs::msg::Odometry lastOdom_; ///< Last odometry message.
 
   // Submap-related members.
-  std::unordered_map<uint64_t, visualization_msgs::msg::Marker> submapMeshLookup_; ///< Lookup for submap meshes.
-  std::unordered_map<uint64_t, okvis::SupereightMapType::SurfaceMesh> submapSurfaceMesh_; ///< Surface meshes for submaps.
-  std::unordered_map<uint64_t, visualization_msgs::msg::Marker> submapMeshLookup_embedding_; ///< Lookup for submap embedding meshes.
-  std::unordered_map<uint64_t, visualization_msgs::msg::Marker> submapMeshLookup_rgb_; ///< Lookup for submap RGB meshes.
-  std::map<uint64_t, const okvis::AlignedMap<se::id_t, SubmapObject>*> submapObjects_; ///< Objects in submaps.
   std::map<uint64_t, Eigen::Matrix4f> submapPoses_; ///< Poses of submaps.
   std::atomic_bool skip_uncolored_ = true; ///< Flag if uncolored vertices should be skipped at mesh publishing
 
-  // Vision-Language Query Related Members
-  Descriptor text_embedding_vector_; ///< Text embedding vector.
-  std::string publishMode_ = "Colors"; ///< Mode which meshes are published: RGB ("Colors") | Text Query ("Activations")
-
-  float mesh_cutoff_z_ = std::numeric_limits<float>::max(); ///< z cutoff value for visualisation
+  /// @}
 };
 
 }

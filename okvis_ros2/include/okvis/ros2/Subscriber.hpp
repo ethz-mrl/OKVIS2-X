@@ -142,8 +142,8 @@ class Subscriber
   std::vector<std::map<uint64_t, cv::Mat>> imagesReceived_; ///< Images obtained&buffered (to sync).
   std::vector<std::map<uint64_t, cv::Mat>> depthImagesReceived_; ///> The depth images obtained and buffered (to sync)
   bool syncDepthImages_ = false;
-  double depthSyncThreshold_ = 0.03; ///< Depth sync threshold in seconds.
-  double infraredSyncThreshold_ = 0.06; ///< Infrared sync threshold in seconds.
+  double depthSyncThreshold_; ///< Depth sync threshold in seconds.
+  double infraredSyncThreshold_; ///< Infrared sync threshold in seconds.
 };
 }
 

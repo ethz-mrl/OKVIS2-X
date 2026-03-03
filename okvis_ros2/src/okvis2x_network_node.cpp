@@ -57,7 +57,7 @@
 #endif
 #elif defined(OKVIS_LANGUAGE_NETWORK_PROCESSOR)
 #include <okvis/VisionLanguageProcessor.hpp>
-#include <language_feature_msgs/msg/tensor.hpp>
+#include <okvis_msgs/msg/language_query.hpp>
 #else
 #error "One of (OKVIS_STEREO_NETWORK_PROCESSOR || OKVIS_DFUSION_NETWORK_PROCESSOR) / OKVIS_LANGUAGE_NETWORK_PROCESSOR must be defined"
 #endif
@@ -97,7 +97,7 @@ class Okvis2xNetworkNode : public rclcpp::Node {
 
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr shutdown_service_;
 #ifdef OKVIS_LANGUAGE_NETWORK_PROCESSOR
-  rclcpp::Subscription<language_feature_msgs::msg::Tensor>::SharedPtr
+  rclcpp::Subscription<okvis_msgs::msg::LanguageQuery>::SharedPtr
       language_embedding_subscription_;
 #endif
 
@@ -114,7 +114,6 @@ class Okvis2xNetworkNode : public rclcpp::Node {
   okvis::SupereightMapType::Config map_config_;
   okvis::SupereightMapType::DataConfigType data_config_;
   double imu_propagated_state_publishing_rate_ = 0.0;
-  double mesh_cutoff_z_ = std::numeric_limits<float>::max();
   double depth_sync_threshold_ = 0.06;
   double infrared_sync_threshold_ = 0.04;
   bool save_meshes_ = false;
@@ -211,9 +210,6 @@ void Okvis2xNetworkNode::read_parameters() {
   imu_propagated_state_publishing_rate_ = declare_parameter<double>(
       "imu_propagated_state_publishing_rate", 0.0);
 
-  mesh_cutoff_z_ =
-      declare_parameter<double>("mesh_cutoff_z", std::numeric_limits<float>::max());
-
   save_meshes_ = declare_parameter<bool>("save_submap_meshes", false);
 
   csv_path_ = declare_parameter<std::string>("csv_path", "/tmp/");
@@ -241,7 +237,6 @@ void Okvis2xNetworkNode::init_ros() {
   }
 
   publisher_ = std::make_unique<okvis::Publisher>(node);
-  publisher_->setMeshCutoffZ(mesh_cutoff_z_);
 
 
 #if defined(OKVIS_STEREO_NETWORK_PROCESSOR)
@@ -397,35 +392,6 @@ void Okvis2xNetworkNode::init_ros() {
       &okvis::Publisher::publishSubmapsAsCallback, publisher_.get(),
       std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
 
-#ifdef OKVIS_LANGUAGE_NETWORK_PROCESSOR
-  rclcpp::SubscriptionOptions subscription_options;
-  subscription_options.callback_group = language_callback_group_;
-
-  language_embedding_subscription_ =
-      create_subscription<language_feature_msgs::msg::Tensor>(
-          "/language_processor/embedding", rclcpp::QoS(1),
-          [&](language_feature_msgs::msg::Tensor::SharedPtr msg) {
-            LOG(INFO) << "Received text query: " << msg->query.c_str();
-            Descriptor embedding_vector;
-            embedding_vector.setZero();
-
-            const size_t copy_size = std::min(
-                static_cast<size_t>(Descriptor::SizeAtCompileTime),
-                msg->tensor.size());
-            for (size_t i = 0; i < copy_size; ++i) {
-              embedding_vector[static_cast<Eigen::Index>(i)] =
-                  static_cast<float>(msg->tensor.at(i));
-            }
-
-            static_cast<okvis::VLProcessor*>(dl_processor_.get())
-                ->setLanguageEmbedding(embedding_vector);
-            publisher_->setTextEmbeddingVector(embedding_vector);
-            publisher_->setMeshPublishingMode(msg->display_mode);
-            publisher_->republishMeshes();
-            processor_->se_interface_.setLanguageEmbedding(embedding_vector);
-          },
-          subscription_options);
-#endif
 
   shutdown_service_ = create_service<std_srvs::srv::SetBool>(
       "shutdown",

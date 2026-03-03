@@ -491,7 +491,7 @@ You find examples for the datasets used in the paper in the respective subfolder
 
       git clone --recurse-submodules git@github.com:ethz-mrl/OKVIS2-X.git
 
-  Note: to successfully build and run the OKVIS2X nodes, you also need the following packages: `language_feature_node` , `language_feature_msgs` (all in our GitHub)
+  Note: to successfully build and run the OKVIS2X nodes, you also need the following packages: [`language_feature_node`](https://github.com/ethz-mrl/language_feature_node), [`language_feature_msgs`](https://github.com/ethz-mrl/language_feature_msgs), [`okvis_msgs`](https://github.com/ethz-mrl/okvis_msgs) (all in our GitHub).
 
   You may want to run rosdep to make sure all dependencies are installed.
 
