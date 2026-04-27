@@ -111,17 +111,21 @@ The 3-clause BSD license (see file LICENSE) applies.
 
 ### Overview
 1. [Setup](#how-do-i-get-set-up)
-2. [Running the apps](#running-the-synchronous-applications-for-dataset-processing)
-3. [Supported Dataset Formats](#dataset-format)
-4. [Configuration](#configuration)
-5. [Output](#outputs-and-frames)
-6. [ROS2](#building-the-project-with-ros2)
-7. [Contact](#contribution-guidelines)
+1. [Building the project](#building-the-project-no-ros2)
+1. [Running the apps](#running-the-synchronous-applications-for-dataset-processing)
+1. [Supported Dataset Formats](#dataset-format)
+1. [Configuration](#configuration)
+1. [Output](#outputs-and-frames)
+1. [ROS2](#building-the-project-with-ros2)
+1. [Contact](#contribution-guidelines)
 
 ---
 
 ### How do I get set up? ###
-#### Ubuntu ####
+
+You can build and run OKVIS2-X either natively or inside the provided Docker container.
+
+#### Ubuntu (native) ####
 
 OKVIS2-X and FindAnything have both been tested on Ubuntu 20.04, 22.04, and 24.04.
 
@@ -196,6 +200,27 @@ https://github.com/IntelRealSense/librealsense/blob/master/doc/distribution_linu
 * Optional: you can use this package as part of a ROS2 workspace. In this case set `BUILD_ROS2=ON`.
   Assuming you are running Ubuntu 24.04, follow the steps here:
   https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debians.html
+
+#### Docker container ####
+
+The supplied Docker container provides a fully setup development environment for OKVIS2-X.
+
+Make sure to configure `docker/.env` before building the container image.
+
+To launch a minimal environment with only the core dependencies of OKVIS2-X (e.g. for processing datasets), use
+
+    docker compose -f docker/compose.dev.yaml up okvis2-x-dev-minimal
+
+ Alternatively, call
+
+    docker compose -f docker/compose.dev.yaml up okvis2-x-dev-full
+
+for a full environment with torch, realsense and ROS2 support.
+
+To enable GPU support, use the respective GPU variants.
+
+    docker compose -f docker/compose.dev.yaml up okvis2-x-dev-minimal-gpu
+    docker compose -f docker/compose.dev.yaml up okvis2-x-dev-full-gpu
 
 ### Building the project (no ROS2) ###
 

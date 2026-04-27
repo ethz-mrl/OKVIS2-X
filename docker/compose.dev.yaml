@@ -1,0 +1,60 @@
+# common settings used for all services
+x-common: &common
+  env_file:
+    - .env
+  environment:
+    - DISPLAY=${DISPLAY}
+    - NVIDIA_VISIBLE_DEVICES=all
+    - NVIDIA_DRIVER_CAPABILITIES=all
+    - QT_X11_NO_MITSHM=1
+    - CMAKE_GENERATOR=Ninja
+  privileged: true
+  network_mode: host
+  volumes:
+    - ${MOUNT_PATH_SRC}:/ws:rw
+    - /dev:/dev
+    - /tmp/.X11-unix:/tmp/.X11-unix
+    - /tmp/.docker.xauth:/tmp/.docker.xauth:rw
+    - ${HOME}/.Xauthority
+  user: "${HOST_UID}:${HOST_GID}"
+  stdin_open: true
+  tty: true
+  working_dir: ${WORK_DIR}
+
+x-common-build: &common-build
+  dockerfile: Dockerfile.dev
+  args:
+    BASE_IMAGE: nvcr.io/nvidia/cuda:12.8.1-devel-ubuntu24.04
+    HOST_UID: ${HOST_UID}
+    HOST_GID: ${HOST_GID}
+  
+
+# common settings for all services using GPU (nvidia container toolkit must be installed)
+x-use-gpu: &use-gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [ gpu ]
+
+services:
+  okvis2-x-dev-minimal: &dev-minimal
+    <<: *common
+    build:
+      <<: *common-build
+      target: dev-minimal
+
+  okvis2-x-dev-minimal-gpu:
+    <<: [*dev-minimal, *use-gpu]
+
+  okvis2-x-dev-full: &dev-full
+    <<: *common
+    ipc: host
+    build:
+      <<: *common-build
+      target: dev-full
+
+  okvis2-x-dev-full-gpu:
+    <<: [*dev-full, *use-gpu]

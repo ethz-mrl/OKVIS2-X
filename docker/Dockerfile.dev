@@ -1,0 +1,97 @@
+ARG BASE_IMAGE=nvcr.io/nvidia/cuda:12.8.1-devel-ubuntu24.04
+FROM ${BASE_IMAGE} AS dev-base
+
+ARG USERNAME=devel
+ARG HOST_UID=1000
+ARG HOST_GID=1000
+ARG TZ=Europe/Zurich
+
+ENV TZ=${TZ}
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Conditionally create user and group if UID doesn't exist
+RUN groupadd -o -g ${HOST_GID} ${USERNAME} \
+    && useradd -o -m -u ${HOST_UID} -g ${HOST_GID} ${USERNAME}
+
+RUN mkdir -p /ws && chown -R ${HOST_UID}:${HOST_GID} /ws
+
+# base deps
+RUN apt-get update && apt-get install -y \
+    curl \
+    apt-transport-https \
+    lsb-release \
+    software-properties-common \
+    wget \
+    rsync \
+    git \
+    git-lfs \
+    cmake \
+    ninja-build \
+    xauth \ 
+    dbus-x11 \
+    pkg-config \
+    jq \
+    gnupg \ 
+    unzip \
+    apt-utils \
+    gdb \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM dev-base AS dev-minimal
+
+# okvis2-x deps
+RUN apt-get update && apt-get --no-install-recommends install -y \
+    libgoogle-glog-dev \
+    libatlas-base-dev \
+    libeigen3-dev \
+    libsuitesparse-dev \
+    libboost-dev libboost-filesystem-dev \
+    libgeographiclib-dev \
+    libpcl-dev \
+    libompl-dev \
+    libopencv-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM dev-minimal AS dev-full
+
+### Torch
+RUN apt-get update && apt-get install --no-install-recommends -y \
+    python3-pip \
+    python3-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip3 install torch torchvision \
+    --index-url https://download.pytorch.org/whl/cu128 \
+    --break-system-packages
+RUN pip3 install tqdm ftfy regex einops --break-system-packages
+ENV Torch_DIR=/usr/local/lib/python3.12/dist-packages/torch
+ENV LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/usr/local/lib/python3.12/dist-packages/torch/lib
+
+### realsense2
+# deps (https://github.com/realsenseai/librealsense/blob/master/doc/installation.md#install-dependencies)
+RUN apt-get update && apt-get --no-install-recommends install -y \
+    libssl-dev libusb-1.0-0-dev libudev-dev pkg-config libgtk-3-dev libglfw3-dev libgl1-mesa-dev libglu1-mesa-dev at v4l-utils \
+    && rm -rf /var/lib/apt/lists/*
+# libuvc installation
+RUN git clone -b v2.57.5 https://github.com/IntelRealSense/librealsense.git \
+    && cd librealsense \
+    && mkdir -p /etc/udev/rules.d \
+    && sed -i 's/\bsudo\b//g' ./scripts/libuvc_installation.sh \
+    && sed -i 's/-j2/-j8/g' ./scripts/libuvc_installation.sh \
+    && bash ./scripts/libuvc_installation.sh -DBUILD_WITH_CUDA=true
+
+### ROS 2 Jazzy
+ENV ROS_DISTRO=jazzy
+
+RUN apt-get update && apt-get --no-install-recommends install -y locales && rm -rf /var/lib/apt/lists/* \
+    && locale-gen en_US en_US.UTF-8 \
+    && update-locale LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
+ENV LANG=en_US.UTF-8
+RUN ROS_APT_SOURCE_VERSION=$(curl -s https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest | grep -F "tag_name" | awk -F\" '{print $4}') \
+    && curl -L -o /tmp/ros2-apt-source.deb "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.$( . /etc/os-release && echo $VERSION_CODENAME)_all.deb" \
+    && dpkg -i /tmp/ros2-apt-source.deb \
+    && rm /tmp/ros2-apt-source.deb \
+    && apt-get update && apt-get --no-install-recommends install -y ros-dev-tools ros-jazzy-desktop && rm -rf /var/lib/apt/lists/*
+
+RUN rosdep init && rosdep update
+# Source ROS 2
+RUN echo "source /opt/ros/${ROS_DISTRO}/setup.bash" >> /etc/bash.bashrc

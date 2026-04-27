@@ -1,0 +1,10 @@
+{
+    "name": "okvis2-x-dev-full-gpu",
+    "dockerComposeFile": [
+        "../docker/compose.dev.yaml"
+    ],
+    "service": "okvis2-x-dev-full-gpu",
+    "runServices": ["okvis2-x-dev-full-gpu"],
+    "workspaceFolder": "/ws/src/okvis2-x-private",
+    "shutdownAction": "stopCompose"
+}
