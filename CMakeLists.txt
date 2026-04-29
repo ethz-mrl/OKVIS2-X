@@ -24,8 +24,8 @@ option (DO_TIMING
         "Enable timing" ON)
 option (BUILD_SHARED_LIBS
         "Whether to build okvis as a shared library" OFF)
-
-option (USE_COLIDMAP "Whether to build okvis supportin colour and object's id 'for language based OKVIS' or regular one" ON)
+option (USE_COLIDMAP
+        "Whether to build okvis supportin colour and object's id 'for language based OKVIS' or regular one" ON)
 
 set(OKVIS_CXX_STANDARD 17)
 set(OKVIS_PUBLIC_CXX_FLAGS)
@@ -85,7 +85,7 @@ if(USE_NN)
   # Get Model for Depth Prediction: Unimatch-accuracy
   # "stereo-mix-sigma.pt" was used for the VBR dataset
   set(DEPTH_ACCURACY_URL "https://cvg.cit.tum.de/webshare/g/srl-models/unimatch/stereo-mix-sigma.pt")
-  set(DEPTH_ACCURACY_FILE "${PROJECT_SOURCE_DIR}/build/stereo-mix-sigma.pt")
+  set(DEPTH_ACCURACY_FILE "${CMAKE_BINARY_DIR}/stereo-mix-sigma.pt")
   set(DEPTH_ACCURACY_HASH "SHA256=33e7016865560adca17e4402624abfa495d0016ea0a6fb3091c18ed73f439165")
   check_hash("${DEPTH_ACCURACY_FILE}" "${DEPTH_ACCURACY_HASH}" DEPTH_ACCURACY_OK)
   if(DEPTH_ACCURACY_OK)
@@ -102,7 +102,7 @@ if(USE_NN)
   # Get Model for Depth Prediction: Unimatch-fast
   # "stereo-indoor-sigma.pt" was used for the euroc and hilti22 datasets.
   set(DEPTH_FAST_URL "https://cvg.cit.tum.de/webshare/g/srl-models/unimatch/stereo-indoor-sigma.pt")
-  set(DEPTH_FAST_FILE "${PROJECT_SOURCE_DIR}/build/stereo-indoor-sigma.pt")
+  set(DEPTH_FAST_FILE "${CMAKE_BINARY_DIR}/stereo-indoor-sigma.pt")
   set(DEPTH_FAST_HASH "SHA256=75d3a68b0a18e8ff1b20ac1e4b75a094d595c57cf52482485d4e8049782fe4c8")
   check_hash("${DEPTH_FAST_FILE}" "${DEPTH_FAST_HASH}" DEPTH_FAST_OK)
   if(DEPTH_FAST_OK)
@@ -116,7 +116,7 @@ if(USE_NN)
     )
   endif()
 
-  set(DEPTH_FILE "${PROJECT_SOURCE_DIR}/build/depth-model.pt")
+  set(DEPTH_FILE "${CMAKE_BINARY_DIR}/depth-model.pt")
 
   # Please set your desiered stereo depth model (DEPTH_FAST_FILE or DEPTH_ACCURACY_FILE) here.
   file(RENAME ${DEPTH_FAST_FILE} ${DEPTH_FILE})
@@ -128,7 +128,7 @@ if(USE_NN)
 
   # Get Model for Depth Prediction: Multi View Stereo
   set(MVS_URL "https://cvg.cit.tum.de/webshare/g/srl-models/mvs/mvs-sigma.pt")
-  set(MVS_FILE "${PROJECT_SOURCE_DIR}/build/mvs-model.pt")
+  set(MVS_FILE "${CMAKE_BINARY_DIR}/mvs-model.pt")
   set(MVS_HASH "SHA256=1f37ee7499b1b38dfdb11208b859cf02c127e5f120e9db3ed34847ff14eb6633")
   check_hash("${MVS_FILE}" "${MVS_HASH}" MVS_OK)
   if(MVS_OK)
@@ -149,7 +149,7 @@ if(USE_NN)
   if(USE_COLIDMAP)
     # Get Models for FindAnything: Efficient SAM (Original Model)
     set(ESAM_ORIGINAL_URL "https://cvg.cit.tum.de/webshare/g/srl-models/findanything/esam-model-original.pt")
-    set(ESAM_ORIGINAL_FILE "${PROJECT_SOURCE_DIR}/build/esam-model-original.pt")
+    set(ESAM_ORIGINAL_FILE "${CMAKE_BINARY_DIR}/esam-model-original.pt")
     set(ESAM_ORIGINAL_HASH "SHA256=428d6c0409fffa6f9b5ce713ca635d22b2f4800817c1e4daed323d5c2e38735e")
     check_hash("${ESAM_ORIGINAL_FILE}" "${ESAM_ORIGINAL_HASH}" ESAM_ORIGINAL_OK)
     if(ESAM_ORIGINAL_OK)
@@ -165,7 +165,7 @@ if(USE_NN)
 
     # Get Models for FindAnything: Efficient SAM (Fast Model)
     set(ESAM_FAST_URL "https://cvg.cit.tum.de/webshare/g/srl-models/findanything/esam-model-fast.pt")
-    set(ESAM_FAST_FILE "${PROJECT_SOURCE_DIR}/build/esam-model-fast.pt")
+    set(ESAM_FAST_FILE "${CMAKE_BINARY_DIR}/esam-model-fast.pt")
     set(ESAM_FAST_HASH "SHA256=dd76bfa171b70ea580be5361c04f936051f1be5780e57e369c310c8610c24d0f")
     check_hash("${ESAM_FAST_FILE}" "${ESAM_FAST_HASH}" ESAM_FAST_OK)
     if(ESAM_FAST_OK)
@@ -179,7 +179,7 @@ if(USE_NN)
       )
     endif()
 
-    set(ESAM_FILE "${PROJECT_SOURCE_DIR}/build/esam-model.pt")
+    set(ESAM_FILE "${CMAKE_BINARY_DIR}/esam-model.pt")
 
     # Please set your desiered ESAM model (ESAM_ORIGINAL_FILE or ESAM_FAST_FILE) here.
     file(RENAME ${ESAM_ORIGINAL_FILE} ${ESAM_FILE})
@@ -190,7 +190,7 @@ if(USE_NN)
 
     # Get Models for FindAnything: CLIP Vision
     set(CLIP_URL "https://cvg.cit.tum.de/webshare/g/srl-models/findanything/vl-vision-model.pt")
-    set(CLIP_FILE "${PROJECT_SOURCE_DIR}/build/vl-vision-model.pt")
+    set(CLIP_FILE "${CMAKE_BINARY_DIR}/vl-vision-model.pt")
     set(CLIP_HASH "SHA256=fbd6423f00f9389a3c9ada9d5b49205ac935afcc6a32230d2c061f057e3907fa")
     check_hash("${CLIP_FILE}" "${CLIP_HASH}" CLIP_OK)
     if(CLIP_OK)

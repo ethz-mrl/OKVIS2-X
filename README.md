@@ -208,25 +208,35 @@ command in the repository root:
 
     git submodule update --init --recursive
 
-To change the cmake build type for the whole project use:
+To build the project, use the following two commands.
 
-    mkdir build && cd build
-    cmake -DCMAKE_BUILD_TYPE=Release ..
-    make -j<num_job>
+    cmake --preset <preset-name>
+    cmake --build --preset <preset-name>
 
-When running the command `cmake -DCMAKE_BUILD_TYPE=Release ..` keep in mind that based on your optional configurations, you might have to add the following command line options. Nonetheless, if you want to run **FindAnything**, make sure to set to ON the the color and id mapping `-DUSE_COLIDMAP=ON`
+The following presets are pre-defined in `CMakePresets.json`.
 
-If you do not have a realsense installed:
+- `release`: default release configuration
+- `gpu`: release with GPU support
+- `no-torch`: release without dependency on torch (use if torch is not installed)
+- `no-realsense`: release with no dependency on librealsense (use if no realsense camera available) 
+- `lidar`: release with disabled color and ID mapping (mandatory for **FindAnything**)
+- `minimal`: minimal release configuration with no optional dependencies
 
-    cmake -DCMAKE_BUILD_TYPE=Release -DHAVE_LIBREALSENSE=OFF ..
+To define a new custom preset, simply add a `CMakeUserPresets.json` file, e.g.
 
-If you do not have Torch: 
-
-    cmake -DCMAKE_BUILD_TYPE=Release -DUSE_NN=OFF ..
-
-If you have none of the above:
-
-    cmake -DCMAKE_BUILD_TYPE=Release -DUSE_NN=OFF -DHAVE_LIBREALSENSE=OFF ..
+    {
+      "version": 6,
+      "configurePresets": [
+        {
+          "name": "my-config",
+          "inherits": "gpu",
+          "cacheVariables": {
+            "HAVE_LIBREALSENSE": "OFF",
+            "USE_NN": "OFF"
+          }
+        }
+      ]
+    }
 
 ### Running the synchronous applications for dataset processing ###
 To run a synchronous processing of datasets (as used for the paper results), there are the following apps:

@@ -1,0 +1,142 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "default",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "USE_SYSTEM_BRISK": "OFF",
+        "USE_SYSTEM_DBOW2": "OFF",
+        "USE_SYSTEM_CERES": "OFF",
+        "BUILD_APPS": "ON",
+        "BUILD_TESTS": "OFF",
+        "BUILD_ROS2": "OFF",
+        "HAVE_LIBREALSENSE": "ON",
+        "USE_NN": "ON",
+        "USE_GPU": "OFF",
+        "DO_TIMING": "ON",
+        "BUILD_SHARED_LIBS": "OFF",
+        "USE_COLIDMAP": "ON"
+      }
+    },
+    {
+      "name": "release",
+      "inherits": "default",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "gpu",
+      "inherits": "release",
+      "cacheVariables": {
+        "USE_GPU": "ON"
+      }
+    },
+    {
+      "name": "no-torch",
+      "inherits": "release",
+      "cacheVariables": {
+        "USE_NN": "OFF"
+      }
+    },
+    {
+      "name": "no-realsense",
+      "inherits": "release",
+      "cacheVariables": {
+        "HAVE_LIBREALSENSE": "OFF"
+      }
+    },
+    {
+      "name": "lidar",
+      "inherits": "release",
+      "cacheVariables": {
+        "HAVE_LIBREALSENSE": "OFF",
+        "USE_COLIDMAP": "OFF",
+        "USE_NN": "OFF"
+      }
+    },
+    {
+      "name": "minimal",
+      "inherits": "release",
+      "cacheVariables": {
+        "HAVE_LIBREALSENSE": "OFF",
+        "USE_NN": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "jobs": 0
+    },
+    {
+      "name": "gpu",
+      "configurePreset": "gpu",
+      "jobs": 0
+    },
+    {
+      "name": "no-torch",
+      "configurePreset": "no-torch",
+      "jobs": 0
+    },
+    {
+      "name": "no-realsense",
+      "configurePreset": "no-realsense",
+      "jobs": 0
+    },
+    {
+      "name": "lidar",
+      "configurePreset": "lidar",
+      "jobs": 0
+    },
+    {
+      "name": "minimal",
+      "configurePreset": "minimal",
+      "jobs": 0
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "default",
+      "hidden": true,
+      "execution": {
+        "timeout": 60,
+        "noTestsAction": "error",
+        "stopOnFailure": false
+      }
+    },
+    {
+      "name": "release",
+      "inherits": "default",
+      "configurePreset": "release"
+    },
+    {
+      "name": "gpu",
+      "inherits": "default",
+      "configurePreset": "gpu"
+    },
+    {
+      "name": "no-torch",
+      "inherits": "default",
+      "configurePreset": "no-torch"
+    },
+    {
+      "name": "no-realsense",
+      "inherits": "default",
+      "configurePreset": "no-realsense"
+    },
+    {
+      "name": "lidar",
+      "inherits": "default",
+      "configurePreset": "lidar"
+    },
+    {
+      "name": "minimal",
+      "inherits": "default",
+      "configurePreset": "minimal"
+    }
+  ]
+}

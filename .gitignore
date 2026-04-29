@@ -5,3 +5,4 @@
 *.png
 *.asv
 /documentation
+CMakeUserPresets.json
