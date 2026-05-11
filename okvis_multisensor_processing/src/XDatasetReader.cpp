@@ -408,13 +408,24 @@ void  XDatasetReader::processing() {
             si_data[depthCameraId_] = {camMeasurement};
             depthImages.emplace(std::make_pair(depthCameraId_, depth.clone()));
             network_depthImages.emplace(std::make_pair(depthCameraId_, std::make_pair(t_depth, depth.clone())));
-
+            
             // RGB Measurement
             if(rgbFlag_){
               okvis::CameraMeasurement rgbMeasurement;
               rgbMeasurement.timeStamp = t;
               rgbMeasurement.measurement.image = filtered;
-              si_data[rgbCameraId_] = {rgbMeasurement};
+              if(rgbCameraId_ == depthCameraId_) {
+                if(t_depth == t) {
+                  //If time synched with the depth add them at the same position
+                  si_data[depthCameraId_][0].measurement.image = filtered;
+                } else {
+                  //If not time synced with the depth, add it with its own timestamp for undistortion
+                  si_data[depthCameraId_].push_back(rgbMeasurement);
+                }
+              } else {
+                //If not same cam idx, add independently
+                si_data[rgbCameraId_] = {rgbMeasurement};
+              }
             }
 
             if(depthCallback_) {
