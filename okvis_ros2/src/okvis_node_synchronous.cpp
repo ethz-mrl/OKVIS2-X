@@ -23,6 +23,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 #include <glog/logging.h>
 
@@ -31,6 +32,7 @@
 #include <okvis/ThreadedSlam.hpp>
 #include <okvis/TrajectoryOutput.hpp>
 #include <okvis/ViParametersReader.hpp>
+#include <okvis/ros2/ExecutorUtils.hpp>
 #include <okvis/ros2/Publisher.hpp>
 #include <okvis/ros2/RosbagReader.hpp>
 #include <okvis/timing/Timer.hpp>
@@ -52,11 +54,13 @@ class OkvisSynchronousNode : public rclcpp::Node {
   explicit OkvisSynchronousNode(
       const rclcpp::NodeOptions& options = rclcpp::NodeOptions(),
       const std::string& executable_path = std::string());
+  ~OkvisSynchronousNode() override;
 
   void read_parameters();
   void init_ros();
 
   void processFrame();
+  void processingLoop();
   bool shutdownRequested() const;
   void requestShutdown();
   void shutdown();
@@ -68,10 +72,9 @@ class OkvisSynchronousNode : public rclcpp::Node {
 
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr shutdown_service_;
   rclcpp::TimerBase::SharedPtr deferred_init_timer_;
-  rclcpp::TimerBase::SharedPtr process_timer_;
   rclcpp::CallbackGroup::SharedPtr deferred_init_callback_group_;
-  rclcpp::CallbackGroup::SharedPtr process_callback_group_;
   rclcpp::CallbackGroup::SharedPtr shutdown_callback_group_;
+  std::thread processing_thread_;
 
   okvis::ViParameters parameters_;
   okvis::Time start_time_;
@@ -87,7 +90,6 @@ class OkvisSynchronousNode : public rclcpp::Node {
 
   std::atomic_bool ros_initialized_{false};
   std::atomic_bool shutdown_requested_{false};
-  std::atomic_bool processing_{false};
   std::atomic_bool shutdown_complete_{false};
 };
 
@@ -96,8 +98,6 @@ OkvisSynchronousNode::OkvisSynchronousNode(
     : rclcpp::Node("okvis_node_synchronous", options) {
   read_parameters();
   deferred_init_callback_group_ =
-      create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
-  process_callback_group_ =
       create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
   shutdown_callback_group_ =
       create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
@@ -131,6 +131,10 @@ OkvisSynchronousNode::OkvisSynchronousNode(
         }
       },
       deferred_init_callback_group_);
+}
+
+OkvisSynchronousNode::~OkvisSynchronousNode() {
+  shutdown();
 }
 
 void OkvisSynchronousNode::read_parameters() {
@@ -233,20 +237,7 @@ void OkvisSynchronousNode::init_ros() {
       },
       rmw_qos_profile_services_default, shutdown_callback_group_);
 
-  process_timer_ = create_wall_timer(
-      std::chrono::microseconds(1000),
-      [this]() {
-        if (processing_.exchange(true)) {
-          return;
-        }
-
-        if (!shutdownRequested()) {
-          processFrame();
-        }
-
-        processing_.store(false);
-      },
-      process_callback_group_);
+  processing_thread_ = std::thread(&OkvisSynchronousNode::processingLoop, this);
 }
 
 void OkvisSynchronousNode::processFrame() {
@@ -255,11 +246,6 @@ void OkvisSynchronousNode::processFrame() {
   std::map<std::string, cv::Mat> images;
   estimator_->display(images);
   publisher_->publishImages(images);
-
-  if (!dataset_reader_->isStreaming()) {
-    requestShutdown();
-    return;
-  }
 
   const int new_progress = static_cast<int>(dataset_reader_->completion() * 100.0);
 #ifndef DEACTIVATE_TIMERS
@@ -273,6 +259,21 @@ void OkvisSynchronousNode::processFrame() {
   }
 }
 
+void OkvisSynchronousNode::processingLoop() {
+  constexpr char kProcessingThreadName[] = "okvis_sync_proc";
+  okvis::ros2::setCurrentThreadNameBestEffort(kProcessingThreadName);
+  okvis::ros2::setCurrentThreadHighPriorityBestEffort(kProcessingThreadName);
+
+  while (rclcpp::ok() && !shutdownRequested()) {
+    processFrame();
+
+    if (!dataset_reader_->isStreaming()) {
+      requestShutdown();
+      return;
+    }
+  }
+}
+
 bool OkvisSynchronousNode::shutdownRequested() const {
   return shutdown_requested_.load();
 }
@@ -282,9 +283,6 @@ void OkvisSynchronousNode::requestShutdown() {
   if (deferred_init_timer_) {
     deferred_init_timer_->cancel();
   }
-  if (process_timer_) {
-    process_timer_->cancel();
-  }
 }
 
 void OkvisSynchronousNode::shutdown() {
@@ -292,11 +290,12 @@ void OkvisSynchronousNode::shutdown() {
     return;
   }
 
-  if (process_timer_) {
-    process_timer_->cancel();
-  }
+  requestShutdown();
   if (deferred_init_timer_) {
     deferred_init_timer_->cancel();
+  }
+  if (processing_thread_.joinable()) {
+    processing_thread_.join();
   }
 
   if (dataset_reader_ && dataset_streaming_started_) {

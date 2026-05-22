@@ -21,12 +21,14 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 #include <glog/logging.h>
 
 #include <okvis/ViParametersReader.hpp>
 #include <okvis/Realsense.hpp>
 #include <okvis/RealsenseRgbd.hpp>
+#include <okvis/ros2/ExecutorUtils.hpp>
 #include <okvis/ros2/RePublisher.hpp>
 
 #include <rclcpp/rclcpp.hpp>
@@ -38,10 +40,12 @@ class OkvisRealsensePublisherNode : public rclcpp::Node {
   explicit OkvisRealsensePublisherNode(
       const rclcpp::NodeOptions& options = rclcpp::NodeOptions(),
       const std::string& executable_path = std::string());
+  ~OkvisRealsensePublisherNode() override;
 
   void read_parameters();
   void init_ros(const std::string& executable_path = std::string());
 
+  void processingLoop();
   bool shutdownRequested() const;
   void requestShutdown();
   void shutdown();
@@ -52,10 +56,9 @@ class OkvisRealsensePublisherNode : public rclcpp::Node {
 
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr shutdown_service_;
   rclcpp::TimerBase::SharedPtr deferred_init_timer_;
-  rclcpp::TimerBase::SharedPtr process_timer_;
   rclcpp::CallbackGroup::SharedPtr deferred_init_callback_group_;
-  rclcpp::CallbackGroup::SharedPtr process_callback_group_;
   rclcpp::CallbackGroup::SharedPtr shutdown_callback_group_;
+  std::thread processing_thread_;
 
   std::string config_filename_;
   okvis::ViParameters parameters_;
@@ -72,8 +75,6 @@ OkvisRealsensePublisherNode::OkvisRealsensePublisherNode(
     : rclcpp::Node("okvis_node_realsense_publisher", options) {
   read_parameters();
   deferred_init_callback_group_ =
-      create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
-  process_callback_group_ =
       create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
   shutdown_callback_group_ =
       create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
@@ -107,6 +108,10 @@ OkvisRealsensePublisherNode::OkvisRealsensePublisherNode(
         }
       },
       deferred_init_callback_group_);
+}
+
+OkvisRealsensePublisherNode::~OkvisRealsensePublisherNode() {
+  shutdown();
 }
 
 void OkvisRealsensePublisherNode::read_parameters() {
@@ -200,14 +205,18 @@ void OkvisRealsensePublisherNode::init_ros(const std::string& /*executable_path*
       },
       rmw_qos_profile_services_default, shutdown_callback_group_);
 
-  process_timer_ = create_wall_timer(
-      std::chrono::microseconds(1000),
-      [this]() {
-        if (shutdownRequested()) {
-          return;
-        }
-      },
-      process_callback_group_);
+  processing_thread_ =
+      std::thread(&OkvisRealsensePublisherNode::processingLoop, this);
+}
+
+void OkvisRealsensePublisherNode::processingLoop() {
+  constexpr char kProcessingThreadName[] = "okvis_rs_proc";
+  okvis::ros2::setCurrentThreadNameBestEffort(kProcessingThreadName);
+  okvis::ros2::setCurrentThreadHighPriorityBestEffort(kProcessingThreadName);
+
+  while (rclcpp::ok() && !shutdownRequested()) {
+    std::this_thread::sleep_for(std::chrono::microseconds(1000));
+  }
 }
 
 bool OkvisRealsensePublisherNode::shutdownRequested() const {
@@ -219,9 +228,6 @@ void OkvisRealsensePublisherNode::requestShutdown() {
   if (deferred_init_timer_) {
     deferred_init_timer_->cancel();
   }
-  if (process_timer_) {
-    process_timer_->cancel();
-  }
 }
 
 void OkvisRealsensePublisherNode::shutdown() {
@@ -229,11 +235,12 @@ void OkvisRealsensePublisherNode::shutdown() {
     return;
   }
 
-  if (process_timer_) {
-    process_timer_->cancel();
-  }
+  requestShutdown();
   if (deferred_init_timer_) {
     deferred_init_timer_->cancel();
+  }
+  if (processing_thread_.joinable()) {
+    processing_thread_.join();
   }
 
   if (realsense_ && realsense_streaming_started_) {

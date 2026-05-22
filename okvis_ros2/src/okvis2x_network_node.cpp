@@ -28,6 +28,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 #include <Eigen/Core>
 
@@ -40,6 +41,7 @@
 #else
 #include <okvis/ros2/Subscriber.hpp>
 #endif
+#include <okvis/ros2/ExecutorUtils.hpp>
 #include <okvis/ros2/Publisher.hpp>
 
 #include <okvis/DatasetWriter.hpp>
@@ -70,11 +72,13 @@ class Okvis2xNetworkNode : public rclcpp::Node {
   explicit Okvis2xNetworkNode(
       const rclcpp::NodeOptions& options = rclcpp::NodeOptions(),
       const std::string& executable_path = std::string());
+  ~Okvis2xNetworkNode() override;
 
   void read_parameters();
   void init_ros();
 
   void processFrame();
+  void processingLoop();
   bool shutdownRequested() const;
   void requestShutdown();
   void shutdown();
@@ -98,11 +102,10 @@ class Okvis2xNetworkNode : public rclcpp::Node {
 #endif
 
   rclcpp::TimerBase::SharedPtr deferred_init_timer_;
-  rclcpp::TimerBase::SharedPtr process_timer_;
   rclcpp::CallbackGroup::SharedPtr deferred_init_callback_group_;
-  rclcpp::CallbackGroup::SharedPtr process_callback_group_;
   rclcpp::CallbackGroup::SharedPtr shutdown_callback_group_;
   rclcpp::CallbackGroup::SharedPtr language_callback_group_;
+  std::thread processing_thread_;
 
   std::string config_filename_;
   std::string se_config_filename_;
@@ -124,7 +127,6 @@ class Okvis2xNetworkNode : public rclcpp::Node {
 #endif
   std::atomic_bool ros_initialized_{false};
   std::atomic_bool shutdown_requested_{false};
-  std::atomic_bool processing_{false};
   std::atomic_bool shutdown_complete_{false};
 };
 
@@ -133,8 +135,6 @@ Okvis2xNetworkNode::Okvis2xNetworkNode(const rclcpp::NodeOptions& options,
     : rclcpp::Node("okvis_node_subscriber", options) {
   read_parameters();
   deferred_init_callback_group_ =
-      create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
-  process_callback_group_ =
       create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
   shutdown_callback_group_ =
       create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
@@ -174,6 +174,10 @@ Okvis2xNetworkNode::Okvis2xNetworkNode(const rclcpp::NodeOptions& options,
         }
       },
       deferred_init_callback_group_);
+}
+
+Okvis2xNetworkNode::~Okvis2xNetworkNode() {
+  shutdown();
 }
 
 void Okvis2xNetworkNode::read_parameters() {
@@ -435,20 +439,8 @@ void Okvis2xNetworkNode::init_ros() {
       },
       rmw_qos_profile_services_default, shutdown_callback_group_);
 
-  process_timer_ = create_wall_timer(
-      std::chrono::microseconds(1000),
-      [this]() {
-        if (processing_.exchange(true)) {
-          return;
-        }
-
-        if (!shutdownRequested()) {
-          processFrame();
-        }
-
-        processing_.store(false);
-      },
-      process_callback_group_);
+  processing_thread_ =
+      std::thread(&Okvis2xNetworkNode::processingLoop, this);
 
 #ifdef SRL_NAV_USE_REALSENSE
   realsense_streaming_started_ = false;
@@ -467,6 +459,17 @@ void Okvis2xNetworkNode::processFrame() {
   publisher_->publishImages(images);
 }
 
+void Okvis2xNetworkNode::processingLoop() {
+  constexpr char kProcessingThreadName[] = "okvis_net_proc";
+  okvis::ros2::setCurrentThreadNameBestEffort(kProcessingThreadName);
+  okvis::ros2::setCurrentThreadHighPriorityBestEffort(kProcessingThreadName);
+
+  while (rclcpp::ok() && !shutdownRequested()) {
+    processFrame();
+    std::this_thread::sleep_for(std::chrono::microseconds(1000));
+  }
+}
+
 bool Okvis2xNetworkNode::shutdownRequested() const {
   return shutdown_requested_.load();
 }
@@ -476,9 +479,6 @@ void Okvis2xNetworkNode::requestShutdown() {
   if (deferred_init_timer_) {
     deferred_init_timer_->cancel();
   }
-  if (process_timer_) {
-    process_timer_->cancel();
-  }
 }
 
 void Okvis2xNetworkNode::shutdown() {
@@ -486,11 +486,12 @@ void Okvis2xNetworkNode::shutdown() {
     return;
   }
 
-  if (process_timer_) {
-    process_timer_->cancel();
-  }
+  requestShutdown();
   if (deferred_init_timer_) {
     deferred_init_timer_->cancel();
+  }
+  if (processing_thread_.joinable()) {
+    processing_thread_.join();
   }
 
 #ifdef SRL_NAV_USE_REALSENSE

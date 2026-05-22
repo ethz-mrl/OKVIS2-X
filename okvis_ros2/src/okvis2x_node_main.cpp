@@ -1,5 +1,10 @@
 #include "okvis2x_node.cpp"
+#include <csignal>
+#include <chrono>
+#include <cstdlib>
+#include <iostream>
 #include <rclcpp/executors/multi_threaded_executor.hpp>
+#include <thread>
 
 static Okvis2xNode* okvis2x_node = nullptr;
 
@@ -28,18 +33,22 @@ int main(int argc, char **argv) {
     signal(SIGINT, okvis2xSignalHandler);
 
     // Main loop
-    rclcpp::executors::MultiThreadedExecutor executor;
+    rclcpp::executors::MultiThreadedExecutor executor(
+        rclcpp::ExecutorOptions(), 1);
     executor.add_node(node);
+    std::thread executor_thread([&executor]() { executor.spin(); });
 
-    while (true) {
-      executor.spin_some();
-      if(node->shutdownRequested()) {
-        break;
-      }
+    while (rclcpp::ok() && !node->shutdownRequested()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
+    executor.cancel();
+    if (executor_thread.joinable()) {
+      executor_thread.join();
+    }
     node->shutdown();
     executor.remove_node(node);
+    rclcpp::shutdown();
   }
 
   catch (const std::exception& e)

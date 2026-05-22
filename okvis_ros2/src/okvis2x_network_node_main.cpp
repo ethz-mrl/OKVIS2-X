@@ -2,7 +2,9 @@
 
 #include <cstdlib>
 #include <csignal>
+#include <chrono>
 #include <iostream>
+#include <thread>
 
 #include <rclcpp/executors/multi_threaded_executor.hpp>
 
@@ -28,16 +30,18 @@ int main(int argc, char** argv) {
     signal(SIGINT, okvis2xNetworkSignalHandler);
 
     rclcpp::executors::MultiThreadedExecutor executor(
-      rclcpp::ExecutorOptions(), 4);
+        rclcpp::ExecutorOptions(), 1);
     executor.add_node(node);
+    std::thread executor_thread([&executor]() { executor.spin(); });
 
-    while (true) {
-      executor.spin_some();
-      if (node->shutdownRequested()) {
-        break;
-      }
+    while (rclcpp::ok() && !node->shutdownRequested()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
+    executor.cancel();
+    if (executor_thread.joinable()) {
+      executor_thread.join();
+    }
     node->shutdown();
     executor.remove_node(node);
     rclcpp::shutdown();

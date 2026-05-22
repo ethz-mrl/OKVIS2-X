@@ -25,6 +25,7 @@
 #include <chrono>
 #include <limits>
 #include <stdexcept>
+#include <thread>
 
 #include <glog/logging.h>
 
@@ -40,6 +41,7 @@
 
 #include <okvis/ThreadedSlam.hpp>
 #include <okvis/ros2/Publisher.hpp>
+#include <okvis/ros2/ExecutorUtils.hpp>
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -53,9 +55,11 @@ class Okvis2xNode : public rclcpp::Node
  public:
   Okvis2xNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions(),
               const std::string & executable_path = std::string());
+  ~Okvis2xNode() override;
   void read_parameters();
   void init_ros(const std::string & executable_path = std::string());
   void processFrame();
+  void processingLoop();
   bool shutdownRequested() const;
   void requestShutdown();
   void shutdown();
@@ -72,10 +76,9 @@ class Okvis2xNode : public rclcpp::Node
   #endif
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr service;
   rclcpp::TimerBase::SharedPtr deferred_init_timer;
-  rclcpp::TimerBase::SharedPtr process_timer;
   rclcpp::CallbackGroup::SharedPtr deferred_init_callback_group;
-  rclcpp::CallbackGroup::SharedPtr process_callback_group;
   rclcpp::CallbackGroup::SharedPtr shutdown_callback_group;
+  std::thread processing_thread;
   okvis::ViParameters parameters_;
   std::string config_filename_;
   std::string se_config_filename_;
@@ -96,7 +99,6 @@ class Okvis2xNode : public rclcpp::Node
   #endif
   std::atomic_bool ros_initialized_{false};
   std::atomic_bool shtdown{false};
-  std::atomic_bool processing{false};
   std::atomic_bool shutdown_complete{false};
 };
 
@@ -108,6 +110,8 @@ Okvis2xNode::Okvis2xNode(const rclcpp::NodeOptions & options,
   : rclcpp::Node("okvis_node_realsense", options) {
   read_parameters();
   deferred_init_callback_group =
+      create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  shutdown_callback_group =
       create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
   deferred_init_timer = create_wall_timer(
       std::chrono::milliseconds(1),
@@ -141,6 +145,10 @@ Okvis2xNode::Okvis2xNode(const rclcpp::NodeOptions & options,
         }
       },
       deferred_init_callback_group);
+}
+
+Okvis2xNode::~Okvis2xNode() {
+  shutdown();
 }
 
 void Okvis2xNode::read_parameters() {
@@ -373,8 +381,6 @@ void Okvis2xNode::init_ros(const std::string & /*executable_path*/) {
   #endif
 
   // Setup Serivce for proper shutdown including post-processing steps
-  shutdown_callback_group =
-      node->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
   service = node->create_service<std_srvs::srv::SetBool>(
     "shutdown",
     [&](const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
@@ -388,19 +394,7 @@ void Okvis2xNode::init_ros(const std::string & /*executable_path*/) {
     rmw_qos_profile_services_default,
     shutdown_callback_group);
 
-  process_callback_group = node->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
-  process_timer = node->create_wall_timer(
-    std::chrono::microseconds(1000),
-    [this]() {
-      if(processing.exchange(true)) {
-        return;
-      }
-      if(!shutdownRequested()) {
-        processFrame();
-      }
-      processing.store(false);
-    },
-    process_callback_group);
+  processing_thread = std::thread(&Okvis2xNode::processingLoop, this);
 }
 
 void Okvis2xNode::processFrame() {
@@ -408,6 +402,17 @@ void Okvis2xNode::processFrame() {
   std::map<std::string, cv::Mat> images;
   estimator->display(images);
   publisher->publishImages(images);
+}
+
+void Okvis2xNode::processingLoop() {
+  constexpr char kProcessingThreadName[] = "okvis2x_proc";
+  okvis::ros2::setCurrentThreadNameBestEffort(kProcessingThreadName);
+  okvis::ros2::setCurrentThreadHighPriorityBestEffort(kProcessingThreadName);
+
+  while (rclcpp::ok() && !shutdownRequested()) {
+    processFrame();
+    std::this_thread::sleep_for(std::chrono::microseconds(1000));
+  }
 }
 
 bool Okvis2xNode::shutdownRequested() const {
@@ -419,9 +424,6 @@ void Okvis2xNode::requestShutdown() {
   if(deferred_init_timer) {
     deferred_init_timer->cancel();
   }
-  if(process_timer) {
-    process_timer->cancel();
-  }
 }
 
 void Okvis2xNode::shutdown() {
@@ -429,11 +431,12 @@ void Okvis2xNode::shutdown() {
     return;
   }
 
-  if(process_timer) {
-    process_timer->cancel();
-  }
+  requestShutdown();
   if(deferred_init_timer) {
     deferred_init_timer->cancel();
+  }
+  if(processing_thread.joinable()) {
+    processing_thread.join();
   }
 
   #ifdef SRL_NAV_USE_REALSENSE
