@@ -8,127 +8,128 @@
     <arg name="stereo_network" default="false"/>
     <arg name="depth_fusion" default="false"/>
     <arg name="vision_language" default="false"/>
+    <arg name="imu_propagated_state_publishing_rate" default="40.0"/>
     <arg name="csv_path" default="/tmp/"/>
     <arg name="mesh_cutoff_z" default="2.5"/>
     <arg name="save_submap_meshes" default="false"/>
+    <arg name="depth_sync_threshold" default="0.06"/>
+    <arg name="infrared_sync_threshold" default="0.04"/>
     <arg name="rviz" default="true"/>
     <arg name="mesh" default="realsense.dae"/>
+    <arg name="cam0_topic" default="/okvis/cam0/image_raw"/>
+    <arg name="cam1_topic" default="/okvis/cam1/image_raw"/>
+    <arg name="cam2_topic" default="/okvis/cam2/image_raw"/>
+    <arg name="cam3_topic" default="/okvis/cam3/image_raw"/>
+    <arg name="cam4_topic" default="/okvis/cam4/image_raw"/>
+    <arg name="depth0_topic" default="/okvis/depth0/depth_image"/>
+    <arg name="lidar0_topic" default="/okvis/lidar0"/>
+    <arg name="imu0_topic" default="/okvis/imu0"/>
+
     <set_env name="OMP_NUM_THREADS" value="2"/>
-    <!-- Add mesh for RVIZ visualization. In case you are using a different mesh, you will have to adjust
-         the IMU-to-body extrinsics (T_BS) in the okvis2 config file -->
 
     <node pkg="okvis" exec="okvis2x_node_subscriber" name="okvis" namespace="okvis" if="$(var depth_image)">
-        <!-- Set the State publishing rate to value > 0.0 if state publishing needed -->
-        <!--param name="imu_propagated_state_publishing_rate" type="float" value="40.0"/-->
+        <param name="imu_propagated_state_publishing_rate" type="float" value="$(var imu_propagated_state_publishing_rate)"/>
         <param name="config_filename" value="$(var config_filename)"/>
         <param name="se_config_filename" value="$(var se_config_filename)"/>
         <param name="csv_path" value="$(var csv_path)"/>
         <param name="mesh_cutoff_z" type="float" value="$(var mesh_cutoff_z)"/>
         <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
+        <param name="depth_sync_threshold" type="float" value="$(var depth_sync_threshold)"/>
+        <param name="infrared_sync_threshold" type="float" value="$(var infrared_sync_threshold)"/>
         <param name="mesh_file" value="file://$(find-pkg-share okvis)/resources/meshes/$(var mesh)"/>
-        <!-- Change the topic whatever you want in to="topic" -->
-        <!-- Simulator -->
-        <remap from="/okvis/cam0/image_raw" to="/rmf_owl/cam0/image_raw"/>
-        <remap from="/okvis/cam1/image_raw" to="/rmf_owl/cam1/image_raw"/>
-        <remap from="/okvis/depth0/image_raw" to="/rmf_owl/depth0/depth_image"/>
-        <remap from="/okvis/cam2/image_raw" to="/rmf_owl/rgb1/image_raw"/>
-        <remap from="/okvis/imu0" to="/rmf_owl/okvis_imu0"/>
+
+        <remap from="/okvis/cam0/image_raw" to="$(var cam0_topic)"/>
+        <remap from="/okvis/cam1/image_raw" to="$(var cam1_topic)"/>
+        <remap from="/okvis/cam2/image_raw" to="$(var cam2_topic)"/>
+        <remap from="/okvis/cam3/image_raw" to="$(var cam3_topic)"/>
+        <remap from="/okvis/cam4/image_raw" to="$(var cam4_topic)"/>
+        <remap from="/okvis/depth0/image_raw" to="$(var depth0_topic)"/>
+        <remap from="/okvis/lidar" to="$(var lidar0_topic)"/>
+        <remap from="/okvis/imu0" to="$(var imu0_topic)"/>
     </node>
 
     <node pkg="okvis" exec="okvis2x_node_subscriber" name="okvis" namespace="okvis" if="$(var lidar)">
-        <!-- Set the State publishing rate to value > 0.0 if state publishing needed -->
-        <!--param name="imu_propagated_state_publishing_rate" type="float" value="40.0"/-->
+        <param name="imu_propagated_state_publishing_rate" type="float" value="$(var imu_propagated_state_publishing_rate)"/>
         <param name="config_filename" value="$(var config_filename)"/>
         <param name="se_config_filename" value="$(var se_config_filename)"/>
         <param name="csv_path" value="$(var csv_path)"/>
         <param name="mesh_cutoff_z" type="float" value="$(var mesh_cutoff_z)"/>
         <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
+        <param name="depth_sync_threshold" type="float" value="$(var depth_sync_threshold)"/>
+        <param name="infrared_sync_threshold" type="float" value="$(var infrared_sync_threshold)"/>
         <param name="mesh_file" value="file://$(find-pkg-share okvis)/resources/meshes/$(var mesh)"/>
-        <!-- Change the topic whatever you want in to="topic" -->
-        <!-- Hilti22 -->
-        <remap from="/okvis/cam0/image_raw" to="/alphasense/cam0/image_raw"/>
-        <remap from="/okvis/cam1/image_raw" to="/alphasense/cam1/image_raw"/>
-        <remap from="/okvis/cam2/image_raw" to="/alphasense/cam2/image_raw"/>
-        <remap from="/okvis/cam3/image_raw" to="/alphasense/cam3/image_raw"/>
-        <remap from="/okvis/cam4/image_raw" to="/alphasense/cam4/image_raw"/>
-        <remap from="/okvis/lidar" to="/hesai/pandar"/>
-        <remap from="/okvis/imu0" to="/alphasense/imu"/>
+
+        <remap from="/okvis/cam0/image_raw" to="$(var cam0_topic)"/>
+        <remap from="/okvis/cam1/image_raw" to="$(var cam1_topic)"/>
+        <remap from="/okvis/cam2/image_raw" to="$(var cam2_topic)"/>
+        <remap from="/okvis/cam3/image_raw" to="$(var cam3_topic)"/>
+        <remap from="/okvis/cam4/image_raw" to="$(var cam4_topic)"/>
+        <remap from="/okvis/depth0/image_raw" to="$(var depth0_topic)"/>
+        <remap from="/okvis/lidar" to="$(var lidar0_topic)"/>
+        <remap from="/okvis/imu0" to="$(var imu0_topic)"/>
     </node>
 
     <node pkg="okvis" exec="okvis2x_stereo_network_node_subscriber" name="okvis" namespace="okvis" if="$(var stereo_network)">
-        <!-- Set the State publishing rate to value > 0.0 if state publishing needed -->
-        <!--param name="imu_propagated_state_publishing_rate" type="float" value="40.0"/-->
+        <param name="imu_propagated_state_publishing_rate" type="float" value="$(var imu_propagated_state_publishing_rate)"/>
         <param name="config_filename" value="$(var config_filename)"/>
         <param name="se_config_filename" value="$(var se_config_filename)"/>
         <param name="csv_path" value="$(var csv_path)"/>
         <param name="mesh_cutoff_z" type="float" value="$(var mesh_cutoff_z)"/>
         <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
+        <param name="depth_sync_threshold" type="float" value="$(var depth_sync_threshold)"/>
+        <param name="infrared_sync_threshold" type="float" value="$(var infrared_sync_threshold)"/>
         <param name="mesh_file" value="file://$(find-pkg-share okvis)/resources/meshes/$(var mesh)"/>
-        <!-- Change the topic whatever you want in to="topic" -->
-        <!-- EuRoC -->
-        <remap from="/okvis/cam0/image_raw" to="/cam0/image_raw"/>
-        <remap from="/okvis/cam1/image_raw" to="/cam1/image_raw"/>
-        <remap from="/okvis/imu0" to="/imu0"/>
-        <!-- Hilti22 -->
-        <!-- <remap from="/okvis/cam0/image_raw" to="/alphasense/cam0/image_raw"/>
-        <remap from="/okvis/cam1/image_raw" to="/alphasense/cam1/image_raw"/>
-        <remap from="/okvis/cam2/image_raw" to="/alphasense/cam2/image_raw"/>
-        <remap from="/okvis/cam3/image_raw" to="/alphasense/cam3/image_raw"/>
-        <remap from="/okvis/cam4/image_raw" to="/alphasense/cam4/image_raw"/>
-        <remap from="/okvis/imu0" to="/alphasense/imu"/> -->
-        <!-- Simulator -->
-        <!-- <remap from="/okvis/cam0/image_raw" to="/rmf_owl/cam0/image_raw"/>
-        <remap from="/okvis/cam1/image_raw" to="/rmf_owl/cam1/image_raw"/>
-        <remap from="/okvis/depth0/image_raw" to="/rmf_owl/depth0/depth_image"/>
-        <remap from="/okvis/cam2/image_raw" to="/rmf_owl/rgb1/image_raw"/>
-        <remap from="/okvis/imu0" to="/rmf_owl/okvis_imu0"/> -->
+
+        <remap from="/okvis/cam0/image_raw" to="$(var cam0_topic)"/>
+        <remap from="/okvis/cam1/image_raw" to="$(var cam1_topic)"/>
+        <remap from="/okvis/cam2/image_raw" to="$(var cam2_topic)"/>
+        <remap from="/okvis/cam3/image_raw" to="$(var cam3_topic)"/>
+        <remap from="/okvis/cam4/image_raw" to="$(var cam4_topic)"/>
+        <remap from="/okvis/depth0/image_raw" to="$(var depth0_topic)"/>
+        <remap from="/okvis/lidar" to="$(var lidar0_topic)"/>
+        <remap from="/okvis/imu0" to="$(var imu0_topic)"/>
     </node>
 
     <node pkg="okvis" exec="okvis2x_depthfusion_network_node_subscriber" name="okvis" namespace="okvis" if="$(var depth_fusion)">
-        <!-- Set the State publishing rate to value > 0.0 if state publishing needed -->
-        <!--param name="imu_propagated_state_publishing_rate" type="float" value="40.0"/-->
+        <param name="imu_propagated_state_publishing_rate" type="float" value="$(var imu_propagated_state_publishing_rate)"/>
         <param name="config_filename" value="$(var config_filename)"/>
         <param name="se_config_filename" value="$(var se_config_filename)"/>
         <param name="csv_path" value="$(var csv_path)"/>
         <param name="mesh_cutoff_z" type="float" value="$(var mesh_cutoff_z)"/>
         <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
+        <param name="depth_sync_threshold" type="float" value="$(var depth_sync_threshold)"/>
+        <param name="infrared_sync_threshold" type="float" value="$(var infrared_sync_threshold)"/>
         <param name="mesh_file" value="file://$(find-pkg-share okvis)/resources/meshes/$(var mesh)"/>
-        <!-- Change the topic whatever you want in to="topic" -->
-        <!-- EuRoC -->
-        <remap from="/okvis/cam0/image_raw" to="/cam0/image_raw"/>
-        <remap from="/okvis/cam1/image_raw" to="/cam1/image_raw"/>
-        <remap from="/okvis/imu0" to="/imu0"/>
-        <!-- Hilti22 -->
-        <!-- <remap from="/okvis/cam0/image_raw" to="/alphasense/cam0/image_raw"/>
-        <remap from="/okvis/cam1/image_raw" to="/alphasense/cam1/image_raw"/>
-        <remap from="/okvis/cam2/image_raw" to="/alphasense/cam2/image_raw"/>
-        <remap from="/okvis/cam3/image_raw" to="/alphasense/cam3/image_raw"/>
-        <remap from="/okvis/cam4/image_raw" to="/alphasense/cam4/image_raw"/>
-        <remap from="/okvis/imu0" to="/alphasense/imu"/> -->
-        <!-- Simulator -->
-        <!-- <remap from="/okvis/cam0/image_raw" to="/rmf_owl/cam0/image_raw"/>
-        <remap from="/okvis/cam1/image_raw" to="/rmf_owl/cam1/image_raw"/>
-        <remap from="/okvis/depth0/image_raw" to="/rmf_owl/depth0/depth_image"/>
-        <remap from="/okvis/cam2/image_raw" to="/rmf_owl/rgb1/image_raw"/>
-        <remap from="/okvis/imu0" to="/rmf_owl/okvis_imu0"/> -->
+
+        <remap from="/okvis/cam0/image_raw" to="$(var cam0_topic)"/>
+        <remap from="/okvis/cam1/image_raw" to="$(var cam1_topic)"/>
+        <remap from="/okvis/cam2/image_raw" to="$(var cam2_topic)"/>
+        <remap from="/okvis/cam3/image_raw" to="$(var cam3_topic)"/>
+        <remap from="/okvis/cam4/image_raw" to="$(var cam4_topic)"/>
+        <remap from="/okvis/depth0/image_raw" to="$(var depth0_topic)"/>
+        <remap from="/okvis/lidar" to="$(var lidar0_topic)"/>
+        <remap from="/okvis/imu0" to="$(var imu0_topic)"/>
     </node>
 
     <node pkg="okvis" exec="okvis2x_language_network_node_subscriber" name="okvis" namespace="okvis" if="$(var vision_language)">
-        <!-- Set the State publishing rate to value > 0.0 if state publishing needed -->
-        <!--param name="imu_propagated_state_publishing_rate" type="float" value="40.0"/-->
+        <param name="imu_propagated_state_publishing_rate" type="float" value="$(var imu_propagated_state_publishing_rate)"/>
         <param name="config_filename" value="$(var config_filename)"/>
         <param name="se_config_filename" value="$(var se_config_filename)"/>
         <param name="csv_path" value="$(var csv_path)"/>
         <param name="mesh_cutoff_z" type="float" value="$(var mesh_cutoff_z)"/>
         <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
+        <param name="depth_sync_threshold" type="float" value="$(var depth_sync_threshold)"/>
+        <param name="infrared_sync_threshold" type="float" value="$(var infrared_sync_threshold)"/>
         <param name="mesh_file" value="file://$(find-pkg-share okvis)/resources/meshes/$(var mesh)"/>
-        <!-- Change the topic whatever you want in to="topic" -->
-        <!-- Simulator -->
-        <remap from="/okvis/cam0/image_raw" to="/rmf_owl/cam0/image_raw"/>
-        <remap from="/okvis/cam1/image_raw" to="/rmf_owl/cam1/image_raw"/>
-        <remap from="/okvis/depth0/image_raw" to="/rmf_owl/depth0/depth_image"/>
-        <remap from="/okvis/cam2/image_raw" to="/rmf_owl/rgb1/image_raw"/>
-        <remap from="/okvis/imu0" to="/rmf_owl/okvis_imu0"/>
+        
+        <remap from="/okvis/cam0/image_raw" to="$(var cam0_topic)"/>
+        <remap from="/okvis/cam1/image_raw" to="$(var cam1_topic)"/>
+        <remap from="/okvis/cam2/image_raw" to="$(var cam2_topic)"/>
+        <remap from="/okvis/cam3/image_raw" to="$(var cam3_topic)"/>
+        <remap from="/okvis/cam4/image_raw" to="$(var cam4_topic)"/>
+        <remap from="/okvis/depth0/image_raw" to="$(var depth0_topic)"/>
+        <remap from="/okvis/lidar" to="$(var lidar0_topic)"/>
+        <remap from="/okvis/imu0" to="$(var imu0_topic)"/>
 
     </node>
 

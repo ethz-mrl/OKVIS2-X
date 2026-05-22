@@ -28,25 +28,17 @@ namespace okvis {
 
 RePublisher::RePublisher(
   std::shared_ptr<rclcpp::Node> node, 
-  const okvis::ViParameters& viParameters,
-  std::shared_ptr<ThreadedPublisher> threadedImagePublisher,
-  std::shared_ptr<ThreadedPublisher> threadedPublisher)
+  const okvis::ViParameters& viParameters)
   : node_(node),
-    numCams_(viParameters.nCameraSystem.numCameras()),
-    threadedImagePublisher_(threadedImagePublisher),
-    threadedPublisher_(threadedPublisher) {}
+    numCams_(viParameters.nCameraSystem.numCameras()) {}
 
 RePublisher::RePublisher(
   std::shared_ptr<rclcpp::Node> node, 
   const okvis::ViParameters& viParameters,
-  ViInterface* estimator,
-  std::shared_ptr<ThreadedPublisher> threadedImagePublisher,
-  std::shared_ptr<ThreadedPublisher> threadedPublisher)
+  ViInterface* estimator)
   : node_(node),
     estimator_(estimator),
-    numCams_(viParameters.nCameraSystem.numCameras()),
-    threadedImagePublisher_(threadedImagePublisher),
-    threadedPublisher_(threadedPublisher) {
+    numCams_(viParameters.nCameraSystem.numCameras()) {
 
   for(size_t i = 0; i < numCams_; i++){
     if(viParameters.nCameraSystem.cameraType(i).isUsed){
@@ -74,58 +66,32 @@ void RePublisher::setTopics(const std::string& imuTopic,
   }
 
   // set up the publishers
-  pubImu_ = threadedPublisher_->registerPublisher<sensor_msgs::msg::Imu>(imuTopic_);
+  const auto sensor_qos = rclcpp::SensorDataQoS();
+  pubImu_ = node_->create_publisher<sensor_msgs::msg::Imu>(imuTopic_, sensor_qos);
   for(size_t i=0; i<numCams_; ++i) {
     camPublisherVector_.push_back(
-      threadedImagePublisher_->registerPublisher<sensor_msgs::msg::Image>(
-        camTopic_ + std::to_string(i) + "/image_raw"
-      ));
+      node_->create_publisher<sensor_msgs::msg::Image>(
+        camTopic_ + std::to_string(i) + "/image_raw",
+        sensor_qos));
 
     if(!rgbTopic.empty()) {
       rgbPublisherVector_.push_back(
-        threadedImagePublisher_->registerPublisher<sensor_msgs::msg::Image>(
-          rgbTopic_ + std::to_string(i) + "/image_raw"
-        ));
+        node_->create_publisher<sensor_msgs::msg::Image>(
+          rgbTopic_ + std::to_string(i) + "/image_raw",
+          sensor_qos));
     }
 
     if(!depthTopic.empty()) {
-      auto preprocessDepthImage =
-        [](std::shared_ptr<std::tuple<okvis::Time, cv::Mat>> data) {
-          sensor_msgs::msg::Image::SharedPtr msg;
-          msg = cv_bridge::CvImage(std_msgs::msg::Header(),
-                                   sensor_msgs::image_encodings::TYPE_32FC1,
-                                   std::get<1>(*data))
-                    .toImageMsg();
-          msg->header.stamp =
-              rclcpp::Time(std::get<0>(*data).sec, std::get<0>(*data).nsec);
-          return msg;
-        };
-
       depthPublisherVector_.push_back(
-        threadedImagePublisher_->registerPublisher<
-          sensor_msgs::msg::Image, std::tuple<okvis::Time, cv::Mat>>(
+        node_->create_publisher<sensor_msgs::msg::Image>(
           depthTopic_ + std::to_string(i) + "/image_raw",
-          preprocessDepthImage));
+          sensor_qos));
 
       // quantized and transformed debug depth image
-      auto preprocessDebugDepthImage =
-        [](std::shared_ptr<std::tuple<okvis::Time, cv::Mat>> data) {
-          sensor_msgs::msg::Image::SharedPtr msg;
-          cv::Mat depthImg = std::get<1>(*data).clone();
-          expImageTransform(depthImg);
-          depthImg.convertTo(depthImg, CV_8UC1, 255.0);
-          msg = cv_bridge::CvImage(std_msgs::msg::Header(),
-                                   sensor_msgs::image_encodings::MONO8,
-                                   depthImg)
-                    .toImageMsg();
-          return msg;
-        };
-
       debugDepthPublisherVector_.push_back(
-        threadedImagePublisher_->registerPublisher<
-          sensor_msgs::msg::Image, std::tuple<okvis::Time, cv::Mat>>(
+        node_->create_publisher<sensor_msgs::msg::Image>(
           depthTopic_ + std::to_string(i) + "/quantized_view",
-          preprocessDebugDepthImage));
+          sensor_qos));
     }
   }
 }
@@ -141,22 +107,33 @@ bool RePublisher::publishImages(const okvis::Time & stamp,
         // grayscale
         msg = cv_bridge::CvImage(std_msgs::msg::Header(), "mono8", images.at(i)).toImageMsg();
         msg->header.stamp = rclcpp::Time(stamp.sec, stamp.nsec);
-        camPublisherVector_[i].publish(msg);
+        camPublisherVector_[i]->publish(*msg);
       } else {
         // colour
         msg = cv_bridge::CvImage(std_msgs::msg::Header(), "bgr8", images.at(i)).toImageMsg();
         msg->header.stamp = rclcpp::Time(stamp.sec, stamp.nsec);
-        rgbPublisherVector_[i].publish(msg);
+        rgbPublisherVector_[i]->publish(*msg);
       }
     }
     if(depthImages.count(i)) {
       cv::Mat depthImg = depthImages.at(i);
 
-      auto depthPayload = std::make_shared<std::tuple<okvis::Time, cv::Mat>>(stamp, depthImg);
-      depthPublisherVector_[i].publish(depthPayload);
+      auto depthMsg = cv_bridge::CvImage(std_msgs::msg::Header(),
+                                         sensor_msgs::image_encodings::TYPE_32FC1,
+                                         depthImg)
+                        .toImageMsg();
+      depthMsg->header.stamp = rclcpp::Time(stamp.sec, stamp.nsec);
+      depthPublisherVector_[i]->publish(*depthMsg);
 
-      auto debugDepthPayload = std::make_shared<std::tuple<okvis::Time, cv::Mat>>(stamp, depthImg.clone());
-      debugDepthPublisherVector_[i].publish(debugDepthPayload);
+      cv::Mat debugDepthImg = depthImg.clone();
+      expImageTransform(debugDepthImg);
+      debugDepthImg.convertTo(debugDepthImg, CV_8UC1, 255.0);
+      auto debugMsg = cv_bridge::CvImage(std_msgs::msg::Header(),
+                                         sensor_msgs::image_encodings::MONO8,
+                                         debugDepthImg)
+                        .toImageMsg();
+      debugMsg->header.stamp = rclcpp::Time(stamp.sec, stamp.nsec);
+      debugDepthPublisherVector_[i]->publish(*debugMsg);
     }
   }
   return true;
@@ -176,7 +153,7 @@ bool RePublisher::publishImuMeasurement(const okvis::Time & stamp,
   msg->angular_velocity.x = omega[0];
   msg->angular_velocity.y = omega[1];
   msg->angular_velocity.z = omega[2];
-  pubImu_.publish(msg);
+  pubImu_->publish(*msg);
   return true;
 }
 

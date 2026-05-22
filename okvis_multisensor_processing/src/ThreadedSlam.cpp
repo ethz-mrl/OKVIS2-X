@@ -232,7 +232,7 @@ bool ThreadedSlam::addImages(const okvis::Time & stamp,
   else
   {
     if(cameraMeasurementsReceived_.PushNonBlockingDroppingIfFull(frames, cameraInputQueueSize)) {
-      DLOG(WARNING) << "frame drop ";
+      LOG(WARNING) << "frame drop ";
       return false;
     }
     return true;
@@ -313,6 +313,10 @@ bool ThreadedSlam::addLidarMeasurement(const okvis::Time &stamp,
 bool ThreadedSlam::addDepthMeasurement(const okvis::Time &stamp,
                                        const cv::Mat &depthImage,
                                        const std::optional<cv::Mat> &sigmaImage) {
+  if(!useAlignmentFactors_){
+    return false;
+  }
+
   CameraMeasurement depthMeasurement;
   
   // This assumes the image_delay is also applied to the depth camera.

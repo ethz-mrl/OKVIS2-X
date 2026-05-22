@@ -22,11 +22,11 @@
 #include <okvis/ros2/PointCloudUtilities.hpp>
 #include <pcl_conversions/pcl_conversions.h>
 
+#include <cmath>
+
 #ifdef OKVIS_USE_NN
 #include <okvis/Processor.hpp>
 #endif
-
-#define OKVIS_THRESHOLD_SYNC 0.01 ///< Sync threshold in seconds.
 
 /// \brief okvis Main namespace of this package.
 namespace okvis {
@@ -42,12 +42,16 @@ Subscriber::Subscriber(std::shared_ptr<rclcpp::Node> node,
                        okvis::Publisher* publisher, 
                        const okvis::ViParameters& parameters,
                        okvis::SubmappingInterface* seInterface,
-                       bool isDepthCamera, bool isLiDAR)
+                       bool isDepthCamera, bool isLiDAR,
+                       double depthSyncThreshold,
+                       double infraredSyncThreshold)
 {
   viInterface_ = viInterfacePtr;
   seInterface_ = seInterface;
   publisher_ = publisher;
   parameters_ = parameters;
+  depthSyncThreshold_ = depthSyncThreshold;
+  infraredSyncThreshold_ = infraredSyncThreshold;
   setNodeHandle(node, isDepthCamera, isLiDAR);
 }
 
@@ -134,6 +138,13 @@ void Subscriber::imageCallback(const sensor_msgs::msg::Image::ConstSharedPtr& ms
   // insert
   std::lock_guard<std::mutex> lock(time_mutex_);
   imagesReceived_.at(cameraIndex)[t.toNSec()] = filtered;
+
+  if (imagesReceived_.at(cameraIndex).size() > 10) {
+    RCLCPP_WARN(
+      node_->get_logger(),
+      "Sync buffer size for camera %u is high: %lu. Processing lags behind and might cause drift!",
+      cameraIndex, imagesReceived_.at(cameraIndex).size() );
+  }
   
   // try sync
   synchronizeData();
@@ -185,6 +196,12 @@ void Subscriber::depthCallback(const sensor_msgs::msg::Image::ConstSharedPtr& ms
   // try sync
   std::lock_guard<std::mutex> lock(time_mutex_);
   depthImagesReceived_.at(cameraIndex)[t.toNSec()] = raw;
+  if (depthImagesReceived_.at(cameraIndex).size() > 10) {
+    RCLCPP_WARN(
+      node_->get_logger(),
+      "Sync buffer size for depth camera %u is high: %lu. Processing lags behind and might cause drift!",
+      cameraIndex, depthImagesReceived_.at(cameraIndex).size() );
+  }
   //add here the depth images to the receiver
   synchronizeData();
 }
@@ -258,7 +275,7 @@ void Subscriber::synchronizeData() {
         okvis::Time ti;
         ti.fromNSec(entry.first);
         bool slam_use = !parameters_.nCameraSystem.cameraType(i).isUsed;
-        if(fabs((tcheck-ti).toSec()) < OKVIS_THRESHOLD_SYNC && (tcheck >= ti || slam_use)) {
+        if(std::abs((tcheck-ti).toSec()) < infraredSyncThreshold_ && (tcheck >= ti || slam_use)) {
           syncedTimes.at(i) = entry.first;
           images[i] = imagesReceived_.at(i).at(entry.first);
           timestampedImages[i] = std::make_pair(ti, imagesReceived_.at(i).at(entry.first));
@@ -280,8 +297,7 @@ void Subscriber::synchronizeData() {
         for(const auto & entry : depthImagesReceived_.at(i)){
           okvis::Time tdepth;
           tdepth.fromNSec(entry.first);
-          //There is a higher unsynchronization between depth images and ir images from the realsense
-          if(std::abs((tcheck - tdepth).toSec()) < OKVIS_THRESHOLD_SYNC && tcheck>=tdepth) {
+          if(std::abs((tcheck - tdepth).toSec()) < depthSyncThreshold_ && tcheck>=tdepth) {
             depthSyncedTime = entry.first;
             depthImages[i] = depthImagesReceived_.at(i).at(entry.first);
             timestampedDepthImages[i] = std::make_pair(tdepth, depthImagesReceived_.at(i).at(entry.first));

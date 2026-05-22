@@ -403,11 +403,10 @@ namespace okvis {
             bool result = depthMeasurements_.PushNonBlockingDroppingIfFull(frames, depthQueueSize);
 
             if(result) {
-
               DLOG(INFO) << "Oldest depth image dropped";
             }
               
-            return true;
+            return !result;
           }
         }
         
@@ -473,13 +472,13 @@ namespace okvis {
 
         // fill velocity
         const kinematics::Transformation T_BW = T_WB.inverse();
-        const Eigen::Vector3d v = T_BW.C() * state.v_W + T_BS_.C() * T_SB.r().cross(state.omega_S);
+        const Eigen::Vector3d v_B = T_BW.C() * state.v_W + T_BS_.C() * T_SB.r().cross(state.omega_S);
 
         // fill angular velocity
         const Eigen::Matrix3d C_BS = T_BS_.C();
         const Eigen::Vector3d omega_B = C_BS * state.omega_S; // of body represented in body
 
-        realTimePublishCallback_(state.timestamp, r, q, v, omega_B);
+        realTimePublishCallback_(state.timestamp, r, q, v_B, omega_B);
 
       }
       return true;

@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.8...3.30)
 project(okvis VERSION 2.0.0 LANGUAGES CXX C)
 
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
 # options for build configuration
 option (USE_SYSTEM_BRISK
         "Use brisk via find_package rather than downloading it as part of okvis" OFF)
@@ -462,6 +464,7 @@ if(BUILD_ROS2)
   # ROS2 dependencies
   find_package(ament_cmake REQUIRED)
   find_package(ament_cmake_python REQUIRED)
+  find_package(ament_index_cpp REQUIRED)
   find_package(builtin_interfaces REQUIRED)
   find_package(eigen3_cmake_module REQUIRED)
   find_package(Eigen3 REQUIRED)
@@ -551,6 +554,7 @@ if(BUILD_ROS2)
     ${LIB_NAME}
     PCL
     ament_cmake
+    ament_index_cpp
     rclcpp
     rclcpp_components
     rosbag2_cpp
@@ -576,6 +580,7 @@ if(BUILD_ROS2)
   ament_export_dependencies(
     PCL
     ament_cmake
+    ament_index_cpp
     rclcpp
     rclcpp_components
     rosbag2_cpp
@@ -601,139 +606,182 @@ if(BUILD_ROS2)
   )
   install(DIRECTORY include/okvis DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} FILES_MATCHING PATTERN "*.hpp")
 
-  # OKVIS2X nodes - Wo/ Deep Learning
-
-  # Subscriber
-  add_executable(okvis2x_node_subscriber okvis_ros2/src/okvis2x_node.cpp)
-  target_link_libraries(
-    okvis2x_node_subscriber
+  set(OKVIS_ROS2_NODE_LIBS
     okvis::Ros2
     ${OpenCV_LIBS}
     ${SUITESPARSE_LIBRARIES}
-    ${Boost_LIBRARIES} 
+    ${Boost_LIBRARIES}
     ${PCL_LIBRARIES}
   )
+
+  # OKVIS2X nodes without deep learning.
+
+  # Synchronous dataset node.
+  add_executable(okvis_node_synchronous okvis_ros2/src/okvis_node_synchronous_main.cpp)
+  target_link_libraries(okvis_node_synchronous ${OKVIS_ROS2_NODE_LIBS})
+  install(TARGETS okvis_node_synchronous DESTINATION lib/${PROJECT_NAME})
+
+  add_library(okvis_node_synchronous_component SHARED okvis_ros2/src/okvis_node_synchronous.cpp)
+  target_link_libraries(okvis_node_synchronous_component ${OKVIS_ROS2_NODE_LIBS})
+  rclcpp_components_register_nodes(okvis_node_synchronous_component "OkvisSynchronousNode")
+  install(TARGETS okvis_node_synchronous_component
+    ARCHIVE DESTINATION lib
+    LIBRARY DESTINATION lib
+    RUNTIME DESTINATION lib/${PROJECT_NAME}
+  )
+
+  # Subscriber
+  add_executable(okvis2x_node_subscriber okvis_ros2/src/okvis2x_node_main.cpp)
+  target_link_libraries(okvis2x_node_subscriber ${OKVIS_ROS2_NODE_LIBS})
   install(TARGETS okvis2x_node_subscriber DESTINATION lib/${PROJECT_NAME})
+
+  add_library(okvis2x_node_component SHARED okvis_ros2/src/okvis2x_node.cpp)
+  target_link_libraries(okvis2x_node_component ${OKVIS_ROS2_NODE_LIBS})
+  rclcpp_components_register_nodes(okvis2x_node_component "Okvis2xNode")
+  install(TARGETS okvis2x_node_component
+    ARCHIVE DESTINATION lib
+    LIBRARY DESTINATION lib
+    RUNTIME DESTINATION lib/${PROJECT_NAME}
+  )
   # Realsense
   if(HAVE_LIBREALSENSE)
-
-    add_executable(okvis_node_realsense_publisher okvis_ros2/src/okvis_node_realsense_publisher.cpp)
-    target_link_libraries(
-      okvis_node_realsense_publisher
-      okvis::Ros2
-      ${OpenCV_LIBS}
-      ${SUITESPARSE_LIBRARIES}
-      ${Boost_LIBRARIES} 
-      ${PCL_LIBRARIES}
-    )
+    add_executable(okvis_node_realsense_publisher okvis_ros2/src/okvis_node_realsense_publisher_main.cpp)
+    target_link_libraries(okvis_node_realsense_publisher ${OKVIS_ROS2_NODE_LIBS})
     install(TARGETS okvis_node_realsense_publisher DESTINATION lib/${PROJECT_NAME})
-    add_executable(okvis2x_node_realsense okvis_ros2/src/okvis2x_node.cpp)
-    target_compile_definitions(okvis2x_node_realsense PUBLIC SRL_NAV_USE_REALSENSE)
-    target_link_libraries(
-      okvis2x_node_realsense
-      okvis::Ros2
-      ${OpenCV_LIBS}
-      ${SUITESPARSE_LIBRARIES}
-      ${Boost_LIBRARIES} 
-      ${PCL_LIBRARIES}
+
+    add_library(okvis_node_realsense_publisher_component SHARED okvis_ros2/src/okvis_node_realsense_publisher.cpp)
+    target_link_libraries(okvis_node_realsense_publisher_component ${OKVIS_ROS2_NODE_LIBS})
+    rclcpp_components_register_nodes(okvis_node_realsense_publisher_component "OkvisRealsensePublisherNode")
+    install(TARGETS okvis_node_realsense_publisher_component
+      ARCHIVE DESTINATION lib
+      LIBRARY DESTINATION lib
+      RUNTIME DESTINATION lib/${PROJECT_NAME}
     )
+
+    add_executable(okvis2x_node_realsense okvis_ros2/src/okvis2x_node_main.cpp)
+    target_compile_definitions(okvis2x_node_realsense PUBLIC SRL_NAV_USE_REALSENSE)
+    target_link_libraries(okvis2x_node_realsense ${OKVIS_ROS2_NODE_LIBS})
     install(TARGETS okvis2x_node_realsense DESTINATION lib/${PROJECT_NAME})
+
+    add_library(okvis2x_node_realsense_component SHARED okvis_ros2/src/okvis2x_node.cpp)
+    target_link_libraries(okvis2x_node_realsense_component ${OKVIS_ROS2_NODE_LIBS})
+    target_compile_definitions(okvis2x_node_realsense_component PUBLIC SRL_NAV_USE_REALSENSE)
+    rclcpp_components_register_nodes(okvis2x_node_realsense_component "OkvisRealsenseNode")
+    install(TARGETS okvis2x_node_realsense_component
+      ARCHIVE DESTINATION lib
+      LIBRARY DESTINATION lib
+      RUNTIME DESTINATION lib/${PROJECT_NAME}
+    )
   endif()
 
-  # OKVIS2X nodes - Wo/ Deep Learning W/Deep Learning
+  # OKVIS2X network nodes with deep learning.
   if(USE_NN)
     # W/ Stereo Network Processor
-    add_executable(okvis2x_stereo_network_node_subscriber okvis_ros2/src/okvis2x_network_node.cpp)
+    add_executable(okvis2x_stereo_network_node_subscriber okvis_ros2/src/okvis2x_network_node_main.cpp)
     target_compile_definitions(okvis2x_stereo_network_node_subscriber PUBLIC OKVIS_STEREO_NETWORK_PROCESSOR)
-    target_link_libraries(
-      okvis2x_stereo_network_node_subscriber
-      okvis::Ros2
-      ${OpenCV_LIBS}
-      ${SUITESPARSE_LIBRARIES}
-      ${Boost_LIBRARIES} 
-      ${PCL_LIBRARIES}
-      okvis::DeepLearning
-    )
+    target_link_libraries(okvis2x_stereo_network_node_subscriber ${OKVIS_ROS2_NODE_LIBS} okvis::DeepLearning)
     install(TARGETS okvis2x_stereo_network_node_subscriber DESTINATION lib/${PROJECT_NAME})
 
-    # W/ DFusion Processor
-    add_executable(okvis2x_depthfusion_network_node_subscriber okvis_ros2/src/okvis2x_network_node.cpp)
-    target_compile_definitions(okvis2x_depthfusion_network_node_subscriber PUBLIC OKVIS_DFUSION_NETWORK_PROCESSOR)
-    target_link_libraries(
-      okvis2x_depthfusion_network_node_subscriber
-      okvis::Ros2
-      ${OpenCV_LIBS}
-      ${SUITESPARSE_LIBRARIES}
-      ${Boost_LIBRARIES} 
-      ${PCL_LIBRARIES}
-      okvis::DeepLearning
+    add_library(okvis2x_stereo_network_node_component SHARED okvis_ros2/src/okvis2x_network_node.cpp)
+    target_compile_definitions(okvis2x_stereo_network_node_component PUBLIC OKVIS_STEREO_NETWORK_PROCESSOR)
+    target_link_libraries(okvis2x_stereo_network_node_component ${OKVIS_ROS2_NODE_LIBS} okvis::DeepLearning)
+    rclcpp_components_register_nodes(okvis2x_stereo_network_node_component "Okvis2xStereoNetworkNode")
+    install(TARGETS okvis2x_stereo_network_node_component
+      ARCHIVE DESTINATION lib
+      LIBRARY DESTINATION lib
+      RUNTIME DESTINATION lib/${PROJECT_NAME}
     )
+
+    # W/ DFusion Processor
+    add_executable(okvis2x_depthfusion_network_node_subscriber okvis_ros2/src/okvis2x_network_node_main.cpp)
+    target_compile_definitions(okvis2x_depthfusion_network_node_subscriber PUBLIC OKVIS_DFUSION_NETWORK_PROCESSOR)
+    target_link_libraries(okvis2x_depthfusion_network_node_subscriber ${OKVIS_ROS2_NODE_LIBS} okvis::DeepLearning)
     install(TARGETS okvis2x_depthfusion_network_node_subscriber DESTINATION lib/${PROJECT_NAME})
+
+    add_library(okvis2x_depthfusion_network_node_component SHARED okvis_ros2/src/okvis2x_network_node.cpp)
+    target_compile_definitions(okvis2x_depthfusion_network_node_component PUBLIC OKVIS_DFUSION_NETWORK_PROCESSOR)
+    target_link_libraries(okvis2x_depthfusion_network_node_component ${OKVIS_ROS2_NODE_LIBS} okvis::DeepLearning)
+    rclcpp_components_register_nodes(okvis2x_depthfusion_network_node_component "Okvis2xDepthfusionNetworkNode")
+    install(TARGETS okvis2x_depthfusion_network_node_component
+      ARCHIVE DESTINATION lib
+      LIBRARY DESTINATION lib
+      RUNTIME DESTINATION lib/${PROJECT_NAME}
+    )
 
     if(USE_COLIDMAP)
       # W/ Vision-Language Mapping (FindAnything)
-      add_executable(okvis2x_language_network_node_subscriber okvis_ros2/src/okvis2x_network_node.cpp)
+      add_executable(okvis2x_language_network_node_subscriber okvis_ros2/src/okvis2x_network_node_main.cpp)
       target_compile_definitions(okvis2x_language_network_node_subscriber PUBLIC OKVIS_LANGUAGE_NETWORK_PROCESSOR)
-      target_link_libraries(
-        okvis2x_language_network_node_subscriber
-        okvis::Ros2
-        ${OpenCV_LIBS}
-        ${SUITESPARSE_LIBRARIES}
-        ${Boost_LIBRARIES} 
-        ${PCL_LIBRARIES}
-        okvis::DeepLearning
-      )
+      target_link_libraries(okvis2x_language_network_node_subscriber ${OKVIS_ROS2_NODE_LIBS} okvis::DeepLearning)
       ament_target_dependencies(okvis2x_language_network_node_subscriber std_msgs)
       install(TARGETS okvis2x_language_network_node_subscriber DESTINATION lib/${PROJECT_NAME})
+
+      add_library(okvis2x_language_network_node_component SHARED okvis_ros2/src/okvis2x_network_node.cpp)
+      target_compile_definitions(okvis2x_language_network_node_component PUBLIC OKVIS_LANGUAGE_NETWORK_PROCESSOR)
+      target_link_libraries(okvis2x_language_network_node_component ${OKVIS_ROS2_NODE_LIBS} okvis::DeepLearning)
+      ament_target_dependencies(okvis2x_language_network_node_component std_msgs)
+      rclcpp_components_register_nodes(okvis2x_language_network_node_component "Okvis2xLanguageNetworkNode")
+      install(TARGETS okvis2x_language_network_node_component
+        ARCHIVE DESTINATION lib
+        LIBRARY DESTINATION lib
+        RUNTIME DESTINATION lib/${PROJECT_NAME}
+      )
     endif()
 
     if(HAVE_LIBREALSENSE)
       if(USE_COLIDMAP)
         # W/ Vision-Language Mapping (FindAnything)
-        add_executable(okvis2x_language_network_node_realsense okvis_ros2/src/okvis2x_network_node.cpp)
+        add_executable(okvis2x_language_network_node_realsense okvis_ros2/src/okvis2x_network_node_main.cpp)
         target_compile_definitions(okvis2x_language_network_node_realsense PUBLIC OKVIS_LANGUAGE_NETWORK_PROCESSOR SRL_NAV_USE_REALSENSE)
-        target_link_libraries(
-          okvis2x_language_network_node_realsense
-          okvis::Ros2
-          ${OpenCV_LIBS}
-          ${SUITESPARSE_LIBRARIES}
-          ${Boost_LIBRARIES} 
-          ${PCL_LIBRARIES}
-          okvis::DeepLearning
-        )
+        target_link_libraries(okvis2x_language_network_node_realsense ${OKVIS_ROS2_NODE_LIBS} okvis::DeepLearning)
         ament_target_dependencies(okvis2x_language_network_node_realsense std_msgs)
         install(TARGETS okvis2x_language_network_node_realsense DESTINATION lib/${PROJECT_NAME})
+
+        add_library(okvis2x_language_network_node_realsense_component SHARED okvis_ros2/src/okvis2x_network_node.cpp)
+        target_compile_definitions(okvis2x_language_network_node_realsense_component PUBLIC OKVIS_LANGUAGE_NETWORK_PROCESSOR SRL_NAV_USE_REALSENSE)
+        target_link_libraries(okvis2x_language_network_node_realsense_component ${OKVIS_ROS2_NODE_LIBS} okvis::DeepLearning)
+        ament_target_dependencies(okvis2x_language_network_node_realsense_component std_msgs)
+        rclcpp_components_register_nodes(okvis2x_language_network_node_realsense_component "Okvis2xLanguageNetworkNodeRealsense")
+        install(TARGETS okvis2x_language_network_node_realsense_component
+          ARCHIVE DESTINATION lib
+          LIBRARY DESTINATION lib
+          RUNTIME DESTINATION lib/${PROJECT_NAME}
+        )
       endif()
 
       # W/ DepthFusion
-      add_executable(okvis2x_depthfusion_network_node_realsense okvis_ros2/src/okvis2x_network_node.cpp)
+      add_executable(okvis2x_depthfusion_network_node_realsense okvis_ros2/src/okvis2x_network_node_main.cpp)
       target_compile_definitions(okvis2x_depthfusion_network_node_realsense PUBLIC OKVIS_DFUSION_NETWORK_PROCESSOR SRL_NAV_USE_REALSENSE)
-      target_link_libraries(
-        okvis2x_depthfusion_network_node_realsense
-        okvis::Ros2
-        ${OpenCV_LIBS}
-        ${SUITESPARSE_LIBRARIES}
-        ${Boost_LIBRARIES} 
-        ${PCL_LIBRARIES}
-        okvis::DeepLearning
-      )
+      target_link_libraries(okvis2x_depthfusion_network_node_realsense ${OKVIS_ROS2_NODE_LIBS} okvis::DeepLearning)
       install(TARGETS okvis2x_depthfusion_network_node_realsense DESTINATION lib/${PROJECT_NAME})
 
       # W/ StereoNetwork
-      add_executable(okvis2x_stereo_network_node_realsense okvis_ros2/src/okvis2x_network_node.cpp)
-      target_compile_definitions(okvis2x_stereo_network_node_realsense PUBLIC OKVIS_STEREO_NETWORK_PROCESSOR SRL_NAV_USE_REALSENSE)
-      target_link_libraries(
-        okvis2x_stereo_network_node_realsense
-        okvis::Ros2
-        ${OpenCV_LIBS}
-        ${SUITESPARSE_LIBRARIES}
-        ${Boost_LIBRARIES} 
-        ${PCL_LIBRARIES}
-        okvis::DeepLearning
+      add_library(okvis2x_depthfusion_network_node_realsense_component SHARED okvis_ros2/src/okvis2x_network_node.cpp)
+      target_compile_definitions(okvis2x_depthfusion_network_node_realsense_component PUBLIC OKVIS_DFUSION_NETWORK_PROCESSOR SRL_NAV_USE_REALSENSE)
+      target_link_libraries(okvis2x_depthfusion_network_node_realsense_component ${OKVIS_ROS2_NODE_LIBS} okvis::DeepLearning)
+      rclcpp_components_register_nodes(okvis2x_depthfusion_network_node_realsense_component "Okvis2xDepthfusionNetworkNodeRealsense")
+      install(TARGETS okvis2x_depthfusion_network_node_realsense_component
+        ARCHIVE DESTINATION lib
+        LIBRARY DESTINATION lib
+        RUNTIME DESTINATION lib/${PROJECT_NAME}
       )
-      install(TARGETS okvis2x_stereo_network_node_realsense DESTINATION lib/${PROJECT_NAME})
-    endif()
 
+      add_executable(okvis2x_stereo_network_node_realsense okvis_ros2/src/okvis2x_network_node_main.cpp)
+      target_compile_definitions(okvis2x_stereo_network_node_realsense PUBLIC OKVIS_STEREO_NETWORK_PROCESSOR SRL_NAV_USE_REALSENSE)
+      target_link_libraries(okvis2x_stereo_network_node_realsense ${OKVIS_ROS2_NODE_LIBS} okvis::DeepLearning)
+      install(TARGETS okvis2x_stereo_network_node_realsense DESTINATION lib/${PROJECT_NAME})
+
+      add_library(okvis2x_stereo_network_node_realsense_component SHARED okvis_ros2/src/okvis2x_network_node.cpp)
+      target_compile_definitions(okvis2x_stereo_network_node_realsense_component PUBLIC OKVIS_STEREO_NETWORK_PROCESSOR SRL_NAV_USE_REALSENSE)
+      target_link_libraries(okvis2x_stereo_network_node_realsense_component ${OKVIS_ROS2_NODE_LIBS} okvis::DeepLearning)
+      rclcpp_components_register_nodes(okvis2x_stereo_network_node_realsense_component "Okvis2xStereoNetworkNodeRealsense")
+      install(TARGETS okvis2x_stereo_network_node_realsense_component
+        ARCHIVE DESTINATION lib
+        LIBRARY DESTINATION lib
+        RUNTIME DESTINATION lib/${PROJECT_NAME}
+      )
+
+    endif()
   endif()
 
   # Install launch files

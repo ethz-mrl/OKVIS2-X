@@ -35,7 +35,6 @@
 #include <sensor_msgs/msg/imu.hpp>
 
 #include <okvis/ThreadedSlam.hpp>
-#include <okvis/ThreadedPublisher.hpp>
 
 /// \brief okvis Main namespace of this package.
 namespace okvis {
@@ -52,15 +51,11 @@ public:
    * \param numCams      number of cameras.
    */
   RePublisher(std::shared_ptr<rclcpp::Node> node, 
-              const okvis::ViParameters& viParameters,
-              std::shared_ptr<ThreadedPublisher> threadedImagePublisher,
-              std::shared_ptr<ThreadedPublisher> threadedPublisher);
+              const okvis::ViParameters& viParameters);
 
   RePublisher(std::shared_ptr<rclcpp::Node> node, 
               const okvis::ViParameters& viParameters,
-              ViInterface* estimator,
-              std::shared_ptr<ThreadedPublisher> threadedImagePublisher,
-              std::shared_ptr<ThreadedPublisher> threadedPublisher);
+              ViInterface* estimator);
   /**
    * \brief              Name the topics.
    * \param imuTopic     IMU topic name.
@@ -152,18 +147,16 @@ private:
 
   size_t numCams_ = 0; ///< Number of cameras.
   std::set<size_t> slamCamIdx_; ///< Set of cam indices used for estimator.
-  std::shared_ptr<ThreadedPublisher> threadedImagePublisher_;
-  std::shared_ptr<ThreadedPublisher> threadedPublisher_;
   /// \brief The image publishers.
-  std::vector<okvis::ThreadedPublisher::PublisherHandle<sensor_msgs::msg::Image>> camPublisherVector_;
+  std::vector<rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr> camPublisherVector_;
   /// \brief The rgb image publishers.
-  std::vector<okvis::ThreadedPublisher::PublisherHandle<sensor_msgs::msg::Image>> rgbPublisherVector_;
+  std::vector<rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr> rgbPublisherVector_;
   /// \brief The depth image publishers.
-  std::vector<okvis::ThreadedPublisher::PublisherHandle<std::tuple<okvis::Time, cv::Mat>>> depthPublisherVector_;
+  std::vector<rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr> depthPublisherVector_;
   /// \brief The quantized and transformed debug depth image publishers.
-  std::vector<okvis::ThreadedPublisher::PublisherHandle<std::tuple<okvis::Time, cv::Mat>>> debugDepthPublisherVector_;
+  std::vector<rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr> debugDepthPublisherVector_;
 
-  okvis::ThreadedPublisher::PublisherHandle<sensor_msgs::msg::Imu> pubImu_; ///< IMU publisher
+  rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr pubImu_; ///< IMU publisher
 
   std::string imuTopic_; ///< IMU topic name.
   std::string camTopic_; ///< Camera topic name.

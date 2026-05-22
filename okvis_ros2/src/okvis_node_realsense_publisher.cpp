@@ -1,10 +1,10 @@
 /**
- * OKVIS2-X - Open Keyframe-based Visual-Inertial SLAM Configurable with Dense 
+ * OKVIS2-X - Open Keyframe-based Visual-Inertial SLAM Configurable with Dense
  * Depth or LiDAR, and GNSS
  *
  * Copyright (c) 2015, Autonomous Systems Lab / ETH Zurich
  * Copyright (c) 2020, Smart Robotics Lab / Imperial College London
- * Copyright (c) 2025, Mobile Robotics Lab / Technical University of Munich 
+ * Copyright (c) 2025, Mobile Robotics Lab / Technical University of Munich
  * and ETH Zurich
  *
  * SPDX-License-Identifier: BSD-3-Clause, see LICENESE file for details
@@ -12,148 +12,234 @@
 
 /**
  * @file okvis_node_realsense_publisher.cpp
- * @brief This file includes the ROS node implementation: publish only.
- * @author Stefan Leutenegger
+ * @brief ROS2 component node implementation for Realsense republishing.
  */
 
+#include <atomic>
+#include <chrono>
 #include <functional>
-#include <iostream>
-#include <stdlib.h>
-#include <iostream>
-#include <signal.h>
+#include <memory>
+#include <stdexcept>
+#include <string>
 
 #include <glog/logging.h>
 
-#include <okvis/DatasetWriter.hpp>
 #include <okvis/ViParametersReader.hpp>
 #include <okvis/Realsense.hpp>
 #include <okvis/RealsenseRgbd.hpp>
-#include <okvis/ThreadedSlam.hpp>
-
 #include <okvis/ros2/RePublisher.hpp>
-#include <okvis/ThreadedPublisher.hpp>
 
-std::atomic_bool shtdown; ///< Shutdown requested?
+#include <rclcpp/rclcpp.hpp>
+#include <rclcpp_components/register_node_macro.hpp>
+#include <std_srvs/srv/set_bool.hpp>
 
-/// \brief Main
-/// \param argc argc.
-/// \param argv argv.
-int main(int argc, char **argv) {
+class OkvisRealsensePublisherNode : public rclcpp::Node {
+ public:
+  explicit OkvisRealsensePublisherNode(
+      const rclcpp::NodeOptions& options = rclcpp::NodeOptions(),
+      const std::string& executable_path = std::string());
 
-  google::InitGoogleLogging(argv[0]);
-  FLAGS_stderrthreshold = 0;  // INFO: 0, WARNING: 1, ERROR: 2, FATAL: 3
-  FLAGS_colorlogtostderr = 1;
+  void read_parameters();
+  void init_ros(const std::string& executable_path = std::string());
 
-  // ros2 setup
-  rclcpp::init(argc, argv);
+  bool shutdownRequested() const;
+  void requestShutdown();
+  void shutdown();
 
-  // set up the node
-  std::shared_ptr<rclcpp::Node> node = rclcpp::Node::make_shared("okvis_node_realsense_publisher");
-  
-  // Setting up paramaters
-  node->declare_parameter("imu_propagated_state_publishing_rate", 0.0);
-  std::string configFilename("");
-  node->declare_parameter("config_filename", "");
-  node->get_parameter("config_filename", configFilename);
-  if (configFilename.compare("")==0){
-    LOG(ERROR) << "ros parameter 'config_filename' not set";
-    return EXIT_FAILURE;
-  }
-  okvis::ViParametersReader viParametersReader(configFilename);
-  okvis::ViParameters parameters;
-  viParametersReader.getParameters(parameters);
-  double imu_propagated_state_publishing_rate = 0.0;
-  node->get_parameter("imu_propagated_state_publishing_rate", imu_propagated_state_publishing_rate);
+ private:
+  std::unique_ptr<okvis::Realsense> realsense_;
+  std::unique_ptr<okvis::RePublisher> re_publisher_;
 
-  try {
+  rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr shutdown_service_;
+  rclcpp::TimerBase::SharedPtr deferred_init_timer_;
+  rclcpp::TimerBase::SharedPtr process_timer_;
+  rclcpp::CallbackGroup::SharedPtr deferred_init_callback_group_;
+  rclcpp::CallbackGroup::SharedPtr process_callback_group_;
+  rclcpp::CallbackGroup::SharedPtr shutdown_callback_group_;
 
-    // determine RGB/Depth modes
-    bool rgb = false;
-    bool depth = false;
-    bool alignDepthToRgb = false;
-    if(parameters.nCameraSystem.numCameras() == 3) {
-      if(parameters.nCameraSystem.cameraType(2).isColour) {
-        rgb = true;
-      }
-    }
-    if(parameters.nCameraSystem.isDepthCamera(0)) {
-      depth = true;
-      alignDepthToRgb = false;
-    } else if (parameters.nCameraSystem.numCameras() == 3
-               && parameters.nCameraSystem.isDepthCamera(2)) {
-      depth = true;
-      alignDepthToRgb = true;
-    }
+  std::string config_filename_;
+  okvis::ViParameters parameters_;
+  double imu_propagated_state_publishing_rate_ = 0.0;
+  bool realsense_streaming_started_ = false;
 
-    // realsense sensor
-    std::unique_ptr<okvis::Realsense> realsense;
-    if(!depth) {
-      LOG(INFO) << "No depth camera enabled";
-      realsense.reset(new okvis::Realsense(okvis::Realsense::SensorType::D455, rgb));
-    } else {
-      LOG(INFO) << "Depth camera enabled";
-      realsense.reset(
-        new okvis::RealsenseRgbd(okvis::Realsense::SensorType::D455, rgb, alignDepthToRgb));
-      realsense->setIrSize(parameters.nCameraSystem.cameraGeometry(0)->imageWidth(),
-                           parameters.nCameraSystem.cameraGeometry(0)->imageHeight());
-    }
-    if(rgb) {
-      realsense->setRgbSize(parameters.nCameraSystem.cameraGeometry(2)->imageWidth(),
-                            parameters.nCameraSystem.cameraGeometry(2)->imageHeight());
-      LOG(INFO) << "RGB camera enabled";
-    }
-    realsense->setHasDeviceTimestamps(false);
-                    
-    // re-publishing
-    auto threadedImagePublisher = std::make_shared<okvis::ThreadedPublisher>(node);
-    auto threadedPublisher = std::make_shared<okvis::ThreadedPublisher>(node);
-    okvis::RePublisher rePublisher(node, parameters, threadedImagePublisher, threadedPublisher);
-    std::string rgbString = "";
-    if(rgb) {
-      rgbString = "rgb";
-    }
-    std::string depthString = "";
-    if(depth) {
-      depthString = "depth";
-    }
-    rePublisher.setTopics("imu0", "cam", rgbString, depthString);
+  std::atomic_bool ros_initialized_{false};
+  std::atomic_bool shutdown_requested_{false};
+  std::atomic_bool shutdown_complete_{false};
+};
 
-    // connect sensor to re-publishing
-    realsense->setImuCallback(
-          std::bind(&okvis::RePublisher::publishImuMeasurement, &rePublisher,
-                    std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
-    realsense->setImagesCallback(
-          std::bind(&okvis::RePublisher::publishImages, &rePublisher, std::placeholders::_1,
-                    std::placeholders::_2, std::placeholders::_3));
+OkvisRealsensePublisherNode::OkvisRealsensePublisherNode(
+    const rclcpp::NodeOptions& options, const std::string& executable_path)
+    : rclcpp::Node("okvis_node_realsense_publisher", options) {
+  read_parameters();
+  deferred_init_callback_group_ =
+      create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  process_callback_group_ =
+      create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  shutdown_callback_group_ =
+      create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  deferred_init_timer_ = create_wall_timer(
+      std::chrono::milliseconds(1),
+      [this, executable_path]() {
+        if (shutdownRequested()) {
+          return;
+        }
+        if (weak_from_this().expired()) {
+          return;
+        }
+        if (ros_initialized_.exchange(true)) {
+          return;
+        }
 
-    // start streaming
-    if(!realsense->startStreaming()) {
-      return EXIT_FAILURE;
-    }
-    
-    threadedImagePublisher->startThread();
-    threadedPublisher->startThread();
-
-    // require a special termination handler to properly close
-    shtdown = false;
-    signal(SIGINT, [](int) { shtdown = true; });
-
-    // Main loop
-    while (true) {
-      rclcpp::spin_some(node);
-      if(shtdown) {
-        break;
-      }
-    }
-    // Stop the pipeline
-    realsense->stopStreaming();
-  }
-
-  catch (const std::exception& e)
-  {
-    std::cerr << e.what() << std::endl;
-    return EXIT_FAILURE;
-  }
-
-  return EXIT_SUCCESS;
+        try {
+          init_ros(executable_path);
+          if (deferred_init_timer_) {
+            deferred_init_timer_->cancel();
+            deferred_init_timer_.reset();
+          }
+        } catch (const std::exception& e) {
+          LOG(ERROR) << "Failed to initialize ROS interfaces: " << e.what();
+          if (realsense_ && realsense_streaming_started_) {
+            realsense_->stopStreaming();
+            realsense_streaming_started_ = false;
+          }
+          ros_initialized_.store(false);
+          requestShutdown();
+        }
+      },
+      deferred_init_callback_group_);
 }
+
+void OkvisRealsensePublisherNode::read_parameters() {
+  config_filename_ = declare_parameter<std::string>("config_filename", "");
+  if (config_filename_.empty()) {
+    throw std::runtime_error("ros parameter 'config_filename' not set");
+  }
+  okvis::ViParametersReader vi_parameters_reader(config_filename_);
+  vi_parameters_reader.getParameters(parameters_);
+
+  imu_propagated_state_publishing_rate_ =
+      declare_parameter<double>("imu_propagated_state_publishing_rate", 0.0);
+}
+
+void OkvisRealsensePublisherNode::init_ros(const std::string& /*executable_path*/) {
+  std::shared_ptr<rclcpp::Node> node = shared_from_this();
+
+  bool rgb = false;
+  bool depth = false;
+  bool align_depth_to_rgb = false;
+
+  if (parameters_.nCameraSystem.numCameras() == 3 &&
+      parameters_.nCameraSystem.cameraType(2).isColour) {
+    rgb = true;
+  }
+
+  if (parameters_.nCameraSystem.isDepthCamera(0)) {
+    depth = true;
+    align_depth_to_rgb = false;
+  } else if (parameters_.nCameraSystem.numCameras() == 3 &&
+             parameters_.nCameraSystem.isDepthCamera(2)) {
+    depth = true;
+    align_depth_to_rgb = true;
+  }
+
+  if (!depth) {
+    LOG(INFO) << "No depth camera enabled";
+    realsense_ =
+        std::make_unique<okvis::Realsense>(okvis::Realsense::SensorType::D455, rgb);
+  } else {
+    LOG(INFO) << "Depth camera enabled";
+    realsense_ = std::make_unique<okvis::RealsenseRgbd>(
+        okvis::Realsense::SensorType::D455, rgb, align_depth_to_rgb);
+    realsense_->setIrSize(parameters_.nCameraSystem.cameraGeometry(0)->imageWidth(),
+                          parameters_.nCameraSystem.cameraGeometry(0)->imageHeight());
+  }
+
+  if (rgb) {
+    realsense_->setRgbSize(parameters_.nCameraSystem.cameraGeometry(2)->imageWidth(),
+                           parameters_.nCameraSystem.cameraGeometry(2)->imageHeight());
+    LOG(INFO) << "RGB camera enabled";
+  }
+
+  realsense_->setHasDeviceTimestamps(false);
+
+  re_publisher_ = std::make_unique<okvis::RePublisher>(node, parameters_);
+  std::string rgb_topic;
+  if (rgb) {
+    rgb_topic = "rgb";
+  }
+  std::string depth_topic;
+  if (depth) {
+    depth_topic = "depth";
+  }
+  re_publisher_->setTopics("imu0", "cam", rgb_topic, depth_topic);
+
+  realsense_->setImuCallback(
+      std::bind(&okvis::RePublisher::publishImuMeasurement, re_publisher_.get(),
+                std::placeholders::_1, std::placeholders::_2,
+                std::placeholders::_3));
+  realsense_->setImagesCallback(std::bind(&okvis::RePublisher::publishImages,
+                                          re_publisher_.get(),
+                                          std::placeholders::_1,
+                                          std::placeholders::_2,
+                                          std::placeholders::_3));
+
+  realsense_streaming_started_ = false;
+  if (!realsense_->startStreaming()) {
+    throw std::runtime_error("Realsense streaming failed.");
+  }
+  realsense_streaming_started_ = true;
+
+  shutdown_service_ = create_service<std_srvs::srv::SetBool>(
+      "shutdown",
+      [&](const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
+          std::shared_ptr<std_srvs::srv::SetBool::Response> response) {
+        (void)request;
+        requestShutdown();
+        response->success = true;
+        response->message = "Requested shutdown.";
+      },
+      rmw_qos_profile_services_default, shutdown_callback_group_);
+
+  process_timer_ = create_wall_timer(
+      std::chrono::microseconds(1000),
+      [this]() {
+        if (shutdownRequested()) {
+          return;
+        }
+      },
+      process_callback_group_);
+}
+
+bool OkvisRealsensePublisherNode::shutdownRequested() const {
+  return shutdown_requested_.load();
+}
+
+void OkvisRealsensePublisherNode::requestShutdown() {
+  shutdown_requested_.store(true);
+  if (deferred_init_timer_) {
+    deferred_init_timer_->cancel();
+  }
+  if (process_timer_) {
+    process_timer_->cancel();
+  }
+}
+
+void OkvisRealsensePublisherNode::shutdown() {
+  if (shutdown_complete_.exchange(true)) {
+    return;
+  }
+
+  if (process_timer_) {
+    process_timer_->cancel();
+  }
+  if (deferred_init_timer_) {
+    deferred_init_timer_->cancel();
+  }
+
+  if (realsense_ && realsense_streaming_started_) {
+    realsense_->stopStreaming();
+    realsense_streaming_started_ = false;
+  }
+}
+
+RCLCPP_COMPONENTS_REGISTER_NODE(OkvisRealsensePublisherNode)

@@ -75,12 +75,16 @@ class Subscriber
    * @param parameters Parameters for the ViInterface.
    * @param isDepthCamera Flag to indicate if depth camera is used
    * @param isLiDAR Flag to indicate if LiDAR is used
+   * @param depthSyncThreshold Sync threshold in seconds for depth image synchronization
+   * @param infraredSyncThreshold Sync threshold in seconds for infrared image synchronization
    */
   Subscriber(std::shared_ptr<rclcpp::Node> node, okvis::ViInterface* viInterfacePtr,
              okvis::Publisher* publisher,
              const okvis::ViParameters& parameters,
              okvis::SubmappingInterface* se_interface = nullptr,
-             bool isDepthCamera = false, bool isLiDAR = false);
+             bool isDepthCamera = false, bool isLiDAR = false,
+             double depthSyncThreshold = 0.06,
+             double infraredSyncThreshold = 0.04);
 
   /// @brief Set the node handle. This sets up the callbacks. This is called in the constructor.
   void setNodeHandle(std::shared_ptr<rclcpp::Node> node, bool isDepthCamera = false, bool isLiDAR = false);
@@ -138,6 +142,8 @@ class Subscriber
   std::vector<std::map<uint64_t, cv::Mat>> imagesReceived_; ///< Images obtained&buffered (to sync).
   std::vector<std::map<uint64_t, cv::Mat>> depthImagesReceived_; ///> The depth images obtained and buffered (to sync)
   bool syncDepthImages_ = false;
+  double depthSyncThreshold_ = 0.03; ///< Depth sync threshold in seconds.
+  double infraredSyncThreshold_ = 0.06; ///< Infrared sync threshold in seconds.
 };
 }
 

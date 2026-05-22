@@ -152,7 +152,7 @@ Visualization Manager:
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
-        Reliability Policy: Reliable
+        Reliability Policy: Best Effort
         Value: /okvis/cam0_matches
       Value: false
     - Class: rviz_default_plugins/Image
@@ -166,7 +166,7 @@ Visualization Manager:
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
-        Reliability Policy: Reliable
+        Reliability Policy: Best Effort
         Value: /okvis/cam1_matches
       Value: false
     - Class: rviz_default_plugins/Marker
@@ -218,7 +218,7 @@ Visualization Manager:
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
-        Reliability Policy: Reliable
+        Reliability Policy: Best Effort
         Value: /okvis/network_depth
       Value: true
     - Class: rviz_default_plugins/Image
@@ -232,7 +232,7 @@ Visualization Manager:
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
-        Reliability Policy: Reliable
+        Reliability Policy: Best Effort
         Value: /okvis/network_sigma
       Value: true
     - Alpha: 1

@@ -31,15 +31,8 @@
 namespace okvis {
 
 // Default constructor.
-Publisher::Publisher(
-  std::shared_ptr<rclcpp::Node> node,
-  std::shared_ptr<ThreadedPublisher> threadedOdometryPublisher,
-  std::shared_ptr<ThreadedPublisher> threadedImagePublisher,
-  std::shared_ptr<ThreadedPublisher> threadedPublisher)
-    : threadedOdometryPublisher_(threadedOdometryPublisher),
-      threadedImagePublisher_(threadedImagePublisher),
-      threadedPublisher_(threadedPublisher),
-      trajectoryOutput_(false),
+Publisher::Publisher(std::shared_ptr<rclcpp::Node> node)
+    : trajectoryOutput_(false),
       trajectoryLocked_(false)
 {
   setupNode(node);
@@ -51,16 +44,15 @@ void Publisher::setupNode(std::shared_ptr<rclcpp::Node> node)
   // set up node
   node_ = node;
 
-  // set up publishers
-  slice_pub_ =              threadedPublisher_->registerPublisher<visualization_msgs::msg::Marker>("se_map_slice");
-  pubObometry_ =            threadedOdometryPublisher_->registerPublisher<nav_msgs::msg::Odometry>("okvis_odometry");
-  pubPath_ =                threadedPublisher_->registerPublisher<visualization_msgs::msg::Marker>("okvis_path");
-  pubTransform_ =           threadedPublisher_->registerPublisher<geometry_msgs::msg::TransformStamped>("okvis_transform");
-  pubMesh_ =                threadedPublisher_->registerPublisher<visualization_msgs::msg::Marker>("okvis_mesh");
-  pubSubmapMesh_ =          threadedPublisher_->registerPublisher<visualization_msgs::msg::MarkerArray>("okvis_submap_mesh");
-  pubPointsMatched_ =       threadedPublisher_->registerPublisher<sensor_msgs::msg::PointCloud2>("okvis_points_matched");
-  pubPointsAlignment_ =     threadedPublisher_->registerPublisher<sensor_msgs::msg::PointCloud2>("okvis_points_alignment");
-      
+  pubSlice_ =             node_->create_publisher<visualization_msgs::msg::Marker>("se_map_slice", default_qos_);
+  pubOdometry_ =          node_->create_publisher<nav_msgs::msg::Odometry>("okvis_odometry", default_qos_);
+  pubPath_ =              node_->create_publisher<visualization_msgs::msg::Marker>("okvis_path", default_qos_);
+  pubTransform_ =         node_->create_publisher<geometry_msgs::msg::TransformStamped>("okvis_transform", default_qos_);
+  pubMesh_ =              node_->create_publisher<visualization_msgs::msg::Marker>("okvis_mesh", default_qos_);
+  pubSubmapMesh_ =        node_->create_publisher<visualization_msgs::msg::MarkerArray>("okvis_submap_mesh", default_qos_);
+  pubPointsMatched_ =     node_->create_publisher<sensor_msgs::msg::PointCloud2>("okvis_points_matched", default_qos_);
+  pubPointsAlignment_ =   node_->create_publisher<sensor_msgs::msg::PointCloud2>("okvis_points_alignment", default_qos_);
+
   // get the mesh, if there is one
   // where to get the mesh from
   std::string mesh_file;
@@ -153,50 +145,19 @@ bool Publisher::realtimePredictAndPublish(const okvis::Time& stamp,
   }
   lastTime_ = state.timestamp;
 
-  rclcpp::Time t(state.timestamp.sec, state.timestamp.nsec); // Header timestamp.
   const okvis::kinematics::Transformation T_WS = state.T_WS;
   const kinematics::Transformation T_SB = T_BS_.inverse();
   const okvis::kinematics::Transformation T_WB = T_WS * T_SB;
 
-  // Odometry
-  auto odometryMsg = std::make_shared<nav_msgs::msg::Odometry>();  // Odometry message.
-  odometryMsg->header.frame_id = "world";
-  odometryMsg->child_frame_id = "body";
-  odometryMsg->header.stamp = t;
-
-  // fill orientation
-  const Eigen::Quaterniond q = T_WB.q();
-  odometryMsg->pose.pose.orientation.x = q.x();
-  odometryMsg->pose.pose.orientation.y = q.y();
-  odometryMsg->pose.pose.orientation.z = q.z();
-  odometryMsg->pose.pose.orientation.w = q.w();
-
-  // fill position
-  const Eigen::Vector3d r = T_WB.r();
-  odometryMsg->pose.pose.position.x = r[0];
-  odometryMsg->pose.pose.position.y = r[1];
-  odometryMsg->pose.pose.position.z = r[2];
-
+  // Publish Odometry
   // note: velocity and angular velocity needs to be expressed in child frame, i.e. "body"
   // see http://docs.ros.org/en/noetic/api/nav_msgs/html/msg/Odometry.html
-
-  // fill velocity
   const kinematics::Transformation T_BW = T_WB.inverse();
-  const Eigen::Vector3d v = T_BW.C() * state.v_W + T_BS_.C() * T_SB.r().cross(state.omega_S);
-  // ...of body orig. represented in body
-  odometryMsg->twist.twist.linear.x = v[0];
-  odometryMsg->twist.twist.linear.y = v[1];
-  odometryMsg->twist.twist.linear.z = v[2];
-
-  // fill angular velocity
+  const Eigen::Vector3d v_B = T_BW.C() * state.v_W + T_BS_.C() * T_SB.r().cross(state.omega_S);
   const Eigen::Matrix3d C_BS = T_BS_.C();
   const Eigen::Vector3d omega_B = C_BS * state.omega_S; // of body represented in body
-  odometryMsg->twist.twist.angular.x = omega_B[0];
-  odometryMsg->twist.twist.angular.y = omega_B[1];
-  odometryMsg->twist.twist.angular.z = omega_B[2];
 
-  // publish odometry
-  pubObometry_.publish(odometryMsg);
+  publishRealTimePropagation(state.timestamp, T_WB.r(), T_WB.q(), v_B, omega_B);
   return true;
 }
 
@@ -236,53 +197,11 @@ void Publisher::publishEstimatorUpdate(
   poseMsg->transform.translation.z = r[2];
 
   // publish current pose
-  pubTransform_.publish(poseMsg);
-
-  // also do the mesh
-  meshMsg_->header.frame_id = "world";
-  meshMsg_->header.stamp = t;
-  //if ((node_->now() - t).seconds() > 10.0)
-  //  meshMsg_->header.stamp = node_->now(); // hack for dataset processing
-  meshMsg_->type = visualization_msgs::msg::Marker::MESH_RESOURCE;
-  
-  meshMsg_->pose.position.x = T_WS.r().x();
-  meshMsg_->pose.position.y = T_WS.r().y();
-  meshMsg_->pose.position.z = T_WS.r().z();
-
-  meshMsg_->pose.orientation.x = T_WS.q().x();
-  meshMsg_->pose.orientation.y = T_WS.q().y();
-  meshMsg_->pose.orientation.z = T_WS.q().z();
-  meshMsg_->pose.orientation.w = T_WS.q().w();
-
-  // publish mesh
-  if(!meshMsg_->mesh_resource.empty())
-    pubMesh_.publish(meshMsg_);  //publish stamped mesh
+  pubTransform_->publish(*poseMsg);
 
   // check if empty
   if(updatedStates->empty()) {
     return; // otherwise it will override landmarks and path (plus create unnecessary traffic)
-  }
-
-  // now handle all the (key)frames & path:
-  for(const auto & updatedState : *updatedStates) {
-    rclcpp::Time updatedState_t(state.timestamp.sec, state.timestamp.nsec); // Header timestamp.
-    const okvis::kinematics::Transformation T_WS = updatedState.second.T_WS;
-
-    auto updatedStatePoseMsg = std::make_shared<geometry_msgs::msg::TransformStamped>(); // Pose message.
-    const okvis::kinematics::Transformation T_WB = T_WS * T_SB;
-    updatedStatePoseMsg->child_frame_id = "body_"+std::to_string(updatedState.second.id.value());
-    updatedStatePoseMsg->header.frame_id = "world";
-    updatedStatePoseMsg->header.stamp = updatedState_t;
-    updatedStatePoseMsg->transform.rotation.x = T_WB.q().x();
-    updatedStatePoseMsg->transform.rotation.y = T_WB.q().y();
-    updatedStatePoseMsg->transform.rotation.z = T_WB.q().z();
-    updatedStatePoseMsg->transform.rotation.w = T_WB.q().w();
-    updatedStatePoseMsg->transform.translation.x = T_WB.r()[0];
-    updatedStatePoseMsg->transform.translation.y = T_WB.r()[1];
-    updatedStatePoseMsg->transform.translation.z = T_WB.r()[2];
-
-    // publish
-    pubTransform_.publish(updatedStatePoseMsg);
   }
 
   // update Trajectory object
@@ -337,7 +256,7 @@ void Publisher::publishEstimatorUpdate(
   while(id <= latestId) {
     uint64_t roundedId = (id/1000)*1000;
     if(path->id != int64_t(roundedId)) {
-      pubPath_.publish(path); // first publish finished segment
+      pubPath_->publish(*path); // first publish finished segment
       path->id = roundedId;
       // ..object ID useful in conjunction with namespace for manipulating&deleting the object later
       geometry_msgs::msg::Point lastPoint =  path->points.back(); // save last point
@@ -355,7 +274,7 @@ void Publisher::publishEstimatorUpdate(
     path->points.push_back(point);
     ++id;
   }
-  pubPath_.publish(path); // publish last segment
+  pubPath_->publish(*path); // publish last segment
 
   // finally the landmarks
   pcl::PointCloud<pcl::PointXYZRGB> pointsMatched; // Point cloud for matched points.
@@ -393,7 +312,7 @@ void Publisher::publishEstimatorUpdate(
 #endif
 
   // and now publish them:
-  pubPointsMatched_.publish(pointsMatchedMsg);
+  pubPointsMatched_->publish(*pointsMatchedMsg);
 
 }
 
@@ -408,16 +327,18 @@ void Publisher::setupImageTopics(const okvis::cameras::NCameraSystem & nCameraSy
     } else {
       name = "cam"+std::to_string(i);
     }
-    pubImages_[name] = threadedImagePublisher_->registerPublisher<sensor_msgs::msg::Image>(name+"_matches");
+    pubImages_[name] = node_->create_publisher<sensor_msgs::msg::Image>(name+"_matches", rclcpp::SensorDataQoS());
   }
   std::string name = "Top Debug View";
-  pubImages_[name] = threadedImagePublisher_->registerPublisher<sensor_msgs::msg::Image>("top_debug_view");
+  pubImages_[name] = node_->create_publisher<sensor_msgs::msg::Image>("top_debug_view", rclcpp::SensorDataQoS());
   skip_uncolored_ = rgb_found;
 #ifdef OKVIS_COLIDMAP
   name = "language_rgb";
-  pubImages_[name] = threadedImagePublisher_->registerPublisher<sensor_msgs::msg::Image>("language_rgb");
+  pubImages_[name] = node_->create_publisher<sensor_msgs::msg::Image>(
+      "language_rgb", default_qos_);
   name = "sam_masks";
-  pubImages_[name] = threadedImagePublisher_->registerPublisher<sensor_msgs::msg::Image>("sam_masks");  
+  pubImages_[name] = node_->create_publisher<sensor_msgs::msg::Image>(
+      "sam_masks", default_qos_);
 #endif
 }
 
@@ -433,7 +354,7 @@ bool Publisher::publishImages(const std::map<std::string, cv::Mat>& images) cons
     if(pubIter == pubImages_.end()) {
       continue;
     }
-    pubIter->second.publish(msg);
+    pubIter->second->publish(*msg);
   }
   return true;
 }
@@ -441,10 +362,10 @@ bool Publisher::publishImages(const std::map<std::string, cv::Mat>& images) cons
 void Publisher::setupNetworkTopics(const std::string & topicName) {
   // TODO: properly set topic names
   std::string name = topicName + "Depth";
-  pubImages_[name] = threadedImagePublisher_->registerPublisher<sensor_msgs::msg::Image>("network_depth");
+  pubImages_[name] = node_->create_publisher<sensor_msgs::msg::Image>("network_depth", rclcpp::SensorDataQoS());
 
   name = topicName + "Sigma";
-  pubImages_[name] = threadedImagePublisher_->registerPublisher<sensor_msgs::msg::Image>("network_sigma");
+  pubImages_[name] = node_->create_publisher<sensor_msgs::msg::Image>("network_sigma", rclcpp::SensorDataQoS());
 }
 
 void Publisher::publishSubmapsAsCallback(std::unordered_map<uint64_t, okvis::kinematics::Transformation, std::hash<uint64_t>, std::equal_to<uint64_t>, Eigen::aligned_allocator<std::pair<const uint64_t, okvis::kinematics::Transformation>>> submapPoseLookup,
@@ -608,9 +529,9 @@ void Publisher::publishSubmapsAsCallback(std::unordered_map<uint64_t, okvis::kin
       markerarraymsg_->markers.push_back(it.second);
       submap_publisher_buffer++;
 
-      if(submap_publisher_buffer == 30){
+      if(submap_publisher_buffer == 1){
         submap_publisher_buffer = 0;
-        pubSubmapMesh_.publish(markerarraymsg_);
+        pubSubmapMesh_->publish(*markerarraymsg_);
         markerarraymsg_->markers.clear();
       }
     }
@@ -621,16 +542,16 @@ void Publisher::publishSubmapsAsCallback(std::unordered_map<uint64_t, okvis::kin
       markerarraymsg_->markers.push_back(it.second);
       submap_publisher_buffer++;
 
-      if(submap_publisher_buffer == 30){
+      if(submap_publisher_buffer == 1){
         submap_publisher_buffer = 0;
-        pubSubmapMesh_.publish(markerarraymsg_);
+        pubSubmapMesh_->publish(*markerarraymsg_);
         markerarraymsg_->markers.clear();
       }
     }
   }
   
   if(markerarraymsg_->markers.size() > 0) {
-      pubSubmapMesh_.publish(markerarraymsg_);
+      pubSubmapMesh_->publish(*markerarraymsg_);
   }
   
   return;
@@ -729,7 +650,7 @@ void Publisher::publishFieldSliceAsCallback(
       msg->colors.push_back(face_color);
     }
   }
-  slice_pub_.publish(msg);
+  pubSlice_->publish(*msg);
 }
 
 void Publisher::publishAlignmentPointsAsCallback(const okvis::Time& timestamp, const okvis::kinematics::Transformation& T_WS,
@@ -775,7 +696,7 @@ void Publisher::publishAlignmentPointsAsCallback(const okvis::Time& timestamp, c
   // and now publish them:
   auto alignPointsMsg = std::make_shared<sensor_msgs::msg::PointCloud2>();
   pcl::toROSMsg(alignPoints, *alignPointsMsg);
-  pubPointsAlignment_.publish(alignPointsMsg);
+  pubPointsAlignment_->publish(*alignPointsMsg);
 }
 
 void Publisher::publishRealTimePropagation(const okvis::Time& time, const Eigen::Vector3d& position, const Eigen::Quaterniond& orientation, 
@@ -783,40 +704,51 @@ void Publisher::publishRealTimePropagation(const okvis::Time& time, const Eigen:
 {
   rclcpp::Time t(time.sec, time.nsec);
   
-  // Odometry
+  // publish odometry
   auto odometryMsg = std::make_shared<nav_msgs::msg::Odometry>();  // Odometry message.
   odometryMsg->header.frame_id = "world";
   odometryMsg->child_frame_id = "body";
   odometryMsg->header.stamp = t;
 
-  // fill orientation
   odometryMsg->pose.pose.orientation.x = orientation.x();
   odometryMsg->pose.pose.orientation.y = orientation.y();
   odometryMsg->pose.pose.orientation.z = orientation.z();
   odometryMsg->pose.pose.orientation.w = orientation.w();
 
-  // fill position
   odometryMsg->pose.pose.position.x = position[0];
   odometryMsg->pose.pose.position.y = position[1];
   odometryMsg->pose.pose.position.z = position[2];
 
-  // note: velocity and angular velocity needs to be expressed in child frame, i.e. "body"
-  // see http://docs.ros.org/en/noetic/api/nav_msgs/html/msg/Odometry.html
-
-  // fill velocity
-  // ...of body orig. represented in body
   odometryMsg->twist.twist.linear.x = linear_velocity[0];
   odometryMsg->twist.twist.linear.y = linear_velocity[1];
   odometryMsg->twist.twist.linear.z = linear_velocity[2];
 
-  // fill angular velocity
   odometryMsg->twist.twist.angular.x = angular_velocity[0];
   odometryMsg->twist.twist.angular.y = angular_velocity[1];
   odometryMsg->twist.twist.angular.z = angular_velocity[2];
 
-  // publish odometry
-  pubObometry_.publish(odometryMsg);
+  pubOdometry_->publish(*odometryMsg);
   lastOdom_ = *odometryMsg;
+
+  // publish mesh
+  meshMsg_->header.frame_id = "world";
+  meshMsg_->header.stamp = t;
+  //if ((node_->now() - t).seconds() > 10.0)
+  //  meshMsg_->header.stamp = node_->now(); // hack for dataset processing
+  meshMsg_->type = visualization_msgs::msg::Marker::MESH_RESOURCE;
+  
+  meshMsg_->pose.position.x = position[0];
+  meshMsg_->pose.position.y = position[1];
+  meshMsg_->pose.position.z = position[2];
+
+  meshMsg_->pose.orientation.x = orientation.x();
+  meshMsg_->pose.orientation.y = orientation.y();
+  meshMsg_->pose.orientation.z = orientation.z();
+  meshMsg_->pose.orientation.w = orientation.w();
+
+  if(!meshMsg_->mesh_resource.empty())
+    pubMesh_->publish(*meshMsg_);  //publish stamped mesh
+
 }
 
 void Publisher::republishMeshes()
@@ -964,9 +896,9 @@ void Publisher::republishMeshes()
       markerarraymsg_->markers.push_back(it.second);
       submap_publisher_buffer++;
 
-      if(submap_publisher_buffer == 30){
+      if(submap_publisher_buffer == 1){
         submap_publisher_buffer = 0;
-        pubSubmapMesh_.publish(markerarraymsg_);
+        pubSubmapMesh_->publish(*markerarraymsg_);
         markerarraymsg_->markers.clear();
       }
     }
@@ -977,16 +909,16 @@ void Publisher::republishMeshes()
       markerarraymsg_->markers.push_back(it.second);
       submap_publisher_buffer++;
 
-      if(submap_publisher_buffer == 30){
+      if(submap_publisher_buffer == 1){
         submap_publisher_buffer = 0;
-        pubSubmapMesh_.publish(markerarraymsg_);
+        pubSubmapMesh_->publish(*markerarraymsg_);
         markerarraymsg_->markers.clear();
       }
     }
   }
   
   if(markerarraymsg_->markers.size() > 0) {
-      pubSubmapMesh_.publish(markerarraymsg_);
+      pubSubmapMesh_->publish(*markerarraymsg_);
   }
 
   return;

@@ -59,7 +59,6 @@
 
 #include <okvis/ros2/eigen_conversions.hpp>
 
-#include <okvis/ThreadedPublisher.hpp>
 
 /// \brief okvis Main namespace of this package.
 namespace okvis {
@@ -76,11 +75,7 @@ class Publisher
 
   /// \brief Constructor with node.
   /// \param node The ROS2 node.
-  Publisher(
-    std::shared_ptr<rclcpp::Node> node,
-    std::shared_ptr<ThreadedPublisher> threadedOdometryPublisher, 
-    std::shared_ptr<ThreadedPublisher> threadedImagePublisher,
-    std::shared_ptr<ThreadedPublisher> threadedPublisher);
+  Publisher(std::shared_ptr<rclcpp::Node> node);
   ~Publisher();
 
   /// \name Setters
@@ -199,6 +194,8 @@ class Publisher
 
   /**
    * @brief Publish auxiliary state obtained from IMU real-time propagation
+   *        note: velocity and angular velocity needs to be expressed in child frame, i.e. "body"
+   *        see http://docs.ros.org/en/noetic/api/nav_msgs/html/msg/Odometry.html
    */
   void publishRealTimePropagation(const okvis::Time& time, const Eigen::Vector3d& position, const Eigen::Quaterniond& orientation, 
                                   const Eigen::Vector3d& linear_velocity, const Eigen::Vector3d& angular_velocity);
@@ -209,32 +206,29 @@ class Publisher
   /// @{
 
   std::shared_ptr<rclcpp::Node> node_; ///< The node.
-
-  std::shared_ptr<ThreadedPublisher> threadedOdometryPublisher_;  ///< Odometry publishers.
-  std::shared_ptr<ThreadedPublisher> threadedImagePublisher_;  ///< Image publishers.
-  std::shared_ptr<ThreadedPublisher> threadedPublisher_;  ///< Non-images publishers.
+  const rclcpp::QoS default_qos_ = rclcpp::QoS(rclcpp::KeepLast(10)).reliable();
 
   /// \brief The publisher for matched points.
-  okvis::ThreadedPublisher::PublisherHandle<sensor_msgs::msg::PointCloud2> pubPointsMatched_;
+  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubPointsMatched_;
   /// \brief The publisher for the odometry.
-  okvis::ThreadedPublisher::PublisherHandle<nav_msgs::msg::Odometry> pubObometry_;
+  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pubOdometry_;
   /// \brief The publisher for the path.
-  okvis::ThreadedPublisher::PublisherHandle<visualization_msgs::msg::Marker> pubPath_;
+  rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr pubPath_;
   /// \brief The publisher for the transform.
-  okvis::ThreadedPublisher::PublisherHandle<geometry_msgs::msg::TransformStamped> pubTransform_;
+  rclcpp::Publisher<geometry_msgs::msg::TransformStamped>::SharedPtr pubTransform_;
   /// \brief The publisher for a robot / camera mesh.
-  okvis::ThreadedPublisher::PublisherHandle<visualization_msgs::msg::Marker> pubMesh_;
+  rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr pubMesh_;
   /// \brief The publisher for submap meshes.
-  okvis::ThreadedPublisher::PublisherHandle<visualization_msgs::msg::MarkerArray> pubSubmapMesh_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr pubSubmapMesh_;
   /// \brief The publisher for aligned points.
-  okvis::ThreadedPublisher::PublisherHandle<sensor_msgs::msg::PointCloud2> pubPointsAlignment_;
+  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubPointsAlignment_;
   /// \brief The publisher for the planned path.
-  okvis::ThreadedPublisher::PublisherHandle<nav_msgs::msg::Path> pubPlannedPath_;
+  rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pubPlannedPath_;
   /// \brief The publisher for the slice.
-  okvis::ThreadedPublisher::PublisherHandle<visualization_msgs::msg::Marker> slice_pub_;
+  rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr pubSlice_;
 
   /// \brief Image publishers.
-  std::map<std::string, okvis::ThreadedPublisher::PublisherHandle<sensor_msgs::msg::Image>> pubImages_; ///< Image publisher map.
+  std::map<std::string, rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr> pubImages_; ///< Image publisher map.
 
   /// @}
   /// @name To be published

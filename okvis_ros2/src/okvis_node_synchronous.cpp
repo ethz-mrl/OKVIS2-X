@@ -1,10 +1,10 @@
 /**
- * OKVIS2-X - Open Keyframe-based Visual-Inertial SLAM Configurable with Dense 
+ * OKVIS2-X - Open Keyframe-based Visual-Inertial SLAM Configurable with Dense
  * Depth or LiDAR, and GNSS
  *
  * Copyright (c) 2015, Autonomous Systems Lab / ETH Zurich
  * Copyright (c) 2020, Smart Robotics Lab / Imperial College London
- * Copyright (c) 2025, Mobile Robotics Lab / Technical University of Munich 
+ * Copyright (c) 2025, Mobile Robotics Lab / Technical University of Munich
  * and ETH Zurich
  *
  * SPDX-License-Identifier: BSD-3-Clause, see LICENESE file for details
@@ -12,16 +12,33 @@
 
 /**
  * @file okvis_node_synchronous.cpp
- * @brief This file includes the ROS node implementation: synchronous (blocking) dataset processing.
- * @author Stefan Leutenegger
- * @author Andreas Forster
+ * @brief ROS2 component node implementation for synchronous dataset processing.
  */
 
-#include <execinfo.h>
-#include <Eigen/Core>
+#include <atomic>
+#include <chrono>
 #include <fstream>
+#include <limits>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
 
-#include <boost/filesystem.hpp>
+#include <glog/logging.h>
+
+#include <okvis/DatasetReader.hpp>
+#include <okvis/RpgDatasetReader.hpp>
+#include <okvis/ThreadedSlam.hpp>
+#include <okvis/TrajectoryOutput.hpp>
+#include <okvis/ViParametersReader.hpp>
+#include <okvis/ros2/Publisher.hpp>
+#include <okvis/ros2/RosbagReader.hpp>
+#include <okvis/timing/Timer.hpp>
+
+#include <ament_index_cpp/get_package_share_directory.hpp>
+#include <rclcpp/rclcpp.hpp>
+#include <rclcpp_components/register_node_macro.hpp>
+#include <std_srvs/srv/set_bool.hpp>
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
@@ -30,182 +47,280 @@
 #include <opencv2/highgui/highgui.hpp>
 #pragma GCC diagnostic pop
 
-#include <okvis/TrajectoryOutput.hpp>
-#include <okvis/ViParametersReader.hpp>
-#include <okvis/ThreadedSlam.hpp>
-#include <okvis/DatasetReader.hpp>
-#include <okvis/RpgDatasetReader.hpp>
-#include <okvis/ros2/RosbagReader.hpp>
-#include <okvis/TrajectoryOutput.hpp>
-#include <okvis/ros2/Publisher.hpp>
-#include <okvis/ThreadedPublisher.hpp>
+class OkvisSynchronousNode : public rclcpp::Node {
+ public:
+  explicit OkvisSynchronousNode(
+      const rclcpp::NodeOptions& options = rclcpp::NodeOptions(),
+      const std::string& executable_path = std::string());
 
-/// \brief Main
-/// \param argc argc.
-/// \param argv argv.
-int main(int argc, char **argv)
-{
+  void read_parameters();
+  void init_ros();
 
-  // ros2 setup
-  rclcpp::init(argc, argv);
-  std::shared_ptr<rclcpp::Node> node = rclcpp::Node::make_shared("okvis_node_synchronous");
+  void processFrame();
+  bool shutdownRequested() const;
+  void requestShutdown();
+  void shutdown();
 
-  // publisher
-  auto threadedOdometryPublisher = std::make_shared<okvis::ThreadedPublisher>(node);
-  auto threadedImagePublisher = std::make_shared<okvis::ThreadedPublisher>(node);
-  auto threadedPublisher = std::make_shared<okvis::ThreadedPublisher>(node);
-  okvis::Publisher publisher(
-    node,
-    threadedOdometryPublisher,
-    threadedImagePublisher,
-    threadedPublisher);
+ private:
+  std::unique_ptr<okvis::Publisher> publisher_;
+  std::unique_ptr<okvis::ThreadedSlam> estimator_;
+  std::shared_ptr<okvis::DatasetReaderBase> dataset_reader_;
 
-  // logging
-  google::InitGoogleLogging(argv[0]);
-  FLAGS_stderrthreshold = 0;  // INFO: 0, WARNING: 1, ERROR: 2, FATAL: 3
-  FLAGS_colorlogtostderr = 1;
+  rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr shutdown_service_;
+  rclcpp::TimerBase::SharedPtr deferred_init_timer_;
+  rclcpp::TimerBase::SharedPtr process_timer_;
+  rclcpp::CallbackGroup::SharedPtr deferred_init_callback_group_;
+  rclcpp::CallbackGroup::SharedPtr process_callback_group_;
+  rclcpp::CallbackGroup::SharedPtr shutdown_callback_group_;
 
-  // Setting up paramaters
+  okvis::ViParameters parameters_;
+  okvis::Time start_time_;
+
+  std::string config_filename_;
+  std::string path_;
+  double imu_propagated_state_publishing_rate_ = 0.0;
+  bool rpg_ = false;
+  bool rgb_ = false;
+  bool rosbag_ = false;
+  bool dataset_streaming_started_ = false;
+  int progress_ = 0;
+
+  std::atomic_bool ros_initialized_{false};
+  std::atomic_bool shutdown_requested_{false};
+  std::atomic_bool processing_{false};
+  std::atomic_bool shutdown_complete_{false};
+};
+
+OkvisSynchronousNode::OkvisSynchronousNode(
+    const rclcpp::NodeOptions& options, const std::string& /*executable_path*/)
+    : rclcpp::Node("okvis_node_synchronous", options) {
+  read_parameters();
+  deferred_init_callback_group_ =
+      create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  process_callback_group_ =
+      create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  shutdown_callback_group_ =
+      create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  deferred_init_timer_ = create_wall_timer(
+      std::chrono::milliseconds(1),
+      [this]() {
+        if (shutdownRequested()) {
+          return;
+        }
+        if (weak_from_this().expired()) {
+          return;
+        }
+        if (ros_initialized_.exchange(true)) {
+          return;
+        }
+
+        try {
+          init_ros();
+          if (deferred_init_timer_) {
+            deferred_init_timer_->cancel();
+            deferred_init_timer_.reset();
+          }
+        } catch (const std::exception& e) {
+          LOG(ERROR) << "Failed to initialize ROS interfaces: " << e.what();
+          if (dataset_reader_ && dataset_streaming_started_) {
+            dataset_reader_->stopStreaming();
+            dataset_streaming_started_ = false;
+          }
+          ros_initialized_.store(false);
+          requestShutdown();
+        }
+      },
+      deferred_init_callback_group_);
+}
+
+void OkvisSynchronousNode::read_parameters() {
+  rpg_ = declare_parameter<bool>("rpg", false);
+  rgb_ = declare_parameter<bool>("rgb", false);
+  config_filename_ = declare_parameter<std::string>("config_filename", "");
+  path_ = declare_parameter<std::string>("path", "");
+  imu_propagated_state_publishing_rate_ =
+      declare_parameter<double>("imu_propagated_state_publishing_rate", 0.0);
+
+  if (config_filename_.empty()) {
+    throw std::runtime_error("ros parameter 'config_filename' not set");
+  }
+  if (path_.empty()) {
+    throw std::runtime_error("ros parameter 'path' not set");
+  }
+}
+
+void OkvisSynchronousNode::init_ros() {
+  std::shared_ptr<rclcpp::Node> node = shared_from_this();
+
   okvis::Duration deltaT(0.0);
-  bool rpg = false;
-  bool rgb = false;
-  bool rosbag = false;
-  std::string configFilename("");
-  std::string path("");
 
-  node->declare_parameter("rpg", false);
-  node->declare_parameter("rgb", false);
-  node->declare_parameter("config_filename", "");
-  node->declare_parameter("path", "");
-  node->declare_parameter("imu_propagated_state_publishing_rate", 0.0);
+  okvis::ViParametersReader vi_parameters_reader(config_filename_);
+  vi_parameters_reader.getParameters(parameters_);
 
-  node->get_parameter("rpg", rpg);
-  node->get_parameter("rgb", rgb);
-  node->get_parameter("config_filename", configFilename);
-  node->get_parameter("path", path);
-  if (configFilename.compare("")==0){
-    LOG(ERROR) << "ros parameter 'config_filename' not set";
-    return EXIT_FAILURE;
-  }
-  if (path.compare("")==0){
-    LOG(ERROR) << "ros parameter 'path' not set";
-    return EXIT_FAILURE;
-  }
-  double imu_propagated_state_publishing_rate = 0.0;
-  node->get_parameter("imu_propagated_state_publishing_rate", imu_propagated_state_publishing_rate);
+  std::ifstream metadata(path_ + "/metadata.yaml");
+  rosbag_ = metadata.good();
 
-  okvis::ViParametersReader viParametersReader(configFilename);
-  okvis::ViParameters parameters;
-  viParametersReader.getParameters(parameters);
-
-  // dataset reader
-  std::shared_ptr<okvis::DatasetReaderBase> dataset_reader;
-  
-  // check if ros2 bag
-  std::ifstream f(path+"/metadata.yaml");
-  if(f.good()) {
-    rosbag = true;
-  }
-  if(rosbag) {
-    dataset_reader.reset(new okvis::RosbagReader(
-      path, int(parameters.nCameraSystem.numCameras()),
-      parameters.camera.sync_cameras, deltaT));
-  } else if(rpg) {
-    dataset_reader.reset(new okvis::RpgDatasetReader(
-      path, deltaT, int(parameters.nCameraSystem.numCameras())));
+  if (rosbag_) {
+    dataset_reader_ = std::make_shared<okvis::RosbagReader>(
+        path_, static_cast<int>(parameters_.nCameraSystem.numCameras()),
+        parameters_.camera.sync_cameras, deltaT);
+  } else if (rpg_) {
+    dataset_reader_ = std::make_shared<okvis::RpgDatasetReader>(
+        path_, deltaT, static_cast<int>(parameters_.nCameraSystem.numCameras()));
   } else {
-    dataset_reader.reset(new okvis::DatasetReader(
-      path, int(parameters.nCameraSystem.numCameras()),
-      parameters.camera.sync_cameras, deltaT));
+    dataset_reader_ = std::make_shared<okvis::DatasetReader>(
+        path_, static_cast<int>(parameters_.nCameraSystem.numCameras()),
+        parameters_.camera.sync_cameras, deltaT);
   }
 
-  // also check DBoW2 vocabulary
-  boost::filesystem::path executable(argv[0]);
-  std::string dBowVocDir = executable.remove_filename().string() + "/../../share/okvis/resources/";
-  std::ifstream infile(dBowVocDir+"/small_voc.yml.gz");
-  if(!infile.good()) {
-    LOG(ERROR)<<"DBoW2 vocaublary " << dBowVocDir << "/small_voc.yml.gz not found.";
-    return EXIT_FAILURE;
+  const std::string dBow_voc_dir =
+      ament_index_cpp::get_package_share_directory("okvis") + "/resources/";
+  std::ifstream infile(dBow_voc_dir + "/small_voc.yml.gz");
+  if (!infile.good()) {
+    throw std::runtime_error("DBoW2 vocabulary not found in directory: " +
+                 dBow_voc_dir);
   }
 
-  okvis::ThreadedSlam estimator(parameters, dBowVocDir);
-  estimator.setBlocking(true);
+  publisher_ = std::make_unique<okvis::Publisher>(node);
+  estimator_ = std::make_unique<okvis::ThreadedSlam>(parameters_, dBow_voc_dir);
+  estimator_->setBlocking(true);
 
-  // write logs
   std::string mode = "slam";
-  if(!parameters.estimator.do_loop_closures) {
+  if (!parameters_.estimator.do_loop_closures) {
     mode = "vio";
   }
-  if(parameters.camera.online_calibration.do_extrinsics) {
-    mode = mode+"-calib";
+  if (parameters_.camera.online_calibration.do_extrinsics) {
+    mode += "-calib";
   }
 
-  // setup publishing
-  publisher.setCsvFile(path + "/okvis2-" + mode + "-live_trajectory.csv", rpg);
-  estimator.setFinalTrajectoryCsvFile(path+"/okvis2-" + mode + "-final_trajectory.csv", rpg);
-  estimator.setMapCsvFile(path+"/okvis2-" + mode + "-final_map.csv");
-  estimator.setOptimisedGraphCallback(
-    std::bind(&okvis::Publisher::publishEstimatorUpdate, &publisher,
-              std::placeholders::_1, std::placeholders::_2,
-              std::placeholders::_3, std::placeholders::_4));
-  publisher.setBodyTransform(parameters.imu.T_BS);
-  publisher.setOdometryPublishingRate(imu_propagated_state_publishing_rate);
-  publisher.setupImageTopics(parameters.nCameraSystem);
+  publisher_->setCsvFile(path_ + "/okvis2-" + mode + "-live_trajectory.csv", rpg_);
+  estimator_->setFinalTrajectoryCsvFile(path_ + "/okvis2-" + mode +
+                                            "-final_trajectory.csv",
+                                        rpg_);
+  estimator_->setMapCsvFile(path_ + "/okvis2-" + mode + "-final_map.csv");
+  estimator_->setOptimisedGraphCallback(
+      std::bind(&okvis::Publisher::publishEstimatorUpdate, publisher_.get(),
+                std::placeholders::_1, std::placeholders::_2,
+                std::placeholders::_3, std::placeholders::_4));
 
-  threadedOdometryPublisher->startThread();
-  threadedImagePublisher->startThread();
-  threadedPublisher->startThread();
+  publisher_->setBodyTransform(parameters_.imu.T_BS);
+  publisher_->setOdometryPublishingRate(imu_propagated_state_publishing_rate_);
+  publisher_->setupImageTopics(parameters_.nCameraSystem);
 
-  // connect reader to estimator
-  dataset_reader->setImuCallback(
-    std::bind(&okvis::ThreadedSlam::addImuMeasurement, &estimator,
-              std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
-  dataset_reader->setImagesCallback(
-    std::bind(&okvis::ThreadedSlam::addImages, &estimator, std::placeholders::_1,
-              std::placeholders::_2, std::placeholders::_3));
+  dataset_reader_->setImuCallback(std::bind(
+      &okvis::ThreadedSlam::addImuMeasurement, estimator_.get(),
+      std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
+  dataset_reader_->setImagesCallback(
+      std::bind(&okvis::ThreadedSlam::addImages, estimator_.get(),
+                std::placeholders::_1, std::placeholders::_2,
+                std::placeholders::_3));
 
-  // start
-  okvis::Time startTime = okvis::Time::now();
-  dataset_reader->startStreaming();
-  int progress = 0;
-  while (rclcpp::ok()) {
-    rclcpp::spin_some(node);
-
-    estimator.processFrame();
-    std::map<std::string, cv::Mat> images;
-    estimator.display(images);
-    publisher.publishImages(images);
-
-    // check if done
-    if(!dataset_reader->isStreaming()) {
-      estimator.stopThreading();
-      std::cout << "\rFinished!" << std::endl;
-      if(parameters.estimator.do_final_ba) {
-        LOG(INFO) << "final full BA...";
-        cv::Mat topView;
-        estimator.doFinalBa();
-      }
-      estimator.writeFinalTrajectoryCsv();
-      if(parameters.estimator.do_final_ba) {
-        estimator.saveMap();
-      }
-      LOG(INFO) <<"total processing time " << (okvis::Time::now() - startTime) << " s" << std::endl;
-      break;
-    }
-
-    // display progress
-    int newProgress = int(dataset_reader->completion()*100.0);
-#ifndef DEACTIVATE_TIMERS
-    if (newProgress>progress) {
-      LOG(INFO) << okvis::timing::Timing::print();
-    }
-#endif
-    if (newProgress>progress) {
-      progress = newProgress;
-      LOG(INFO) << "Progress: "
-                << progress << "% "
-                << std::flush;
-    }
+  dataset_streaming_started_ = false;
+  if (!dataset_reader_->startStreaming()) {
+    throw std::runtime_error("Failed to start dataset streaming.");
   }
-  return EXIT_SUCCESS;
+  dataset_streaming_started_ = true;
+  start_time_ = okvis::Time::now();
+
+  shutdown_service_ = create_service<std_srvs::srv::SetBool>(
+      "shutdown",
+      [&](const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
+          std::shared_ptr<std_srvs::srv::SetBool::Response> response) {
+        (void)request;
+        requestShutdown();
+        response->success = true;
+        response->message = "Requested shutdown.";
+      },
+      rmw_qos_profile_services_default, shutdown_callback_group_);
+
+  process_timer_ = create_wall_timer(
+      std::chrono::microseconds(1000),
+      [this]() {
+        if (processing_.exchange(true)) {
+          return;
+        }
+
+        if (!shutdownRequested()) {
+          processFrame();
+        }
+
+        processing_.store(false);
+      },
+      process_callback_group_);
 }
+
+void OkvisSynchronousNode::processFrame() {
+  estimator_->processFrame();
+
+  std::map<std::string, cv::Mat> images;
+  estimator_->display(images);
+  publisher_->publishImages(images);
+
+  if (!dataset_reader_->isStreaming()) {
+    requestShutdown();
+    return;
+  }
+
+  const int new_progress = static_cast<int>(dataset_reader_->completion() * 100.0);
+#ifndef DEACTIVATE_TIMERS
+  if (new_progress > progress_) {
+    LOG(INFO) << okvis::timing::Timing::print();
+  }
+#endif
+  if (new_progress > progress_) {
+    progress_ = new_progress;
+    LOG(INFO) << "Progress: " << progress_ << "% " << std::flush;
+  }
+}
+
+bool OkvisSynchronousNode::shutdownRequested() const {
+  return shutdown_requested_.load();
+}
+
+void OkvisSynchronousNode::requestShutdown() {
+  shutdown_requested_.store(true);
+  if (deferred_init_timer_) {
+    deferred_init_timer_->cancel();
+  }
+  if (process_timer_) {
+    process_timer_->cancel();
+  }
+}
+
+void OkvisSynchronousNode::shutdown() {
+  if (shutdown_complete_.exchange(true)) {
+    return;
+  }
+
+  if (process_timer_) {
+    process_timer_->cancel();
+  }
+  if (deferred_init_timer_) {
+    deferred_init_timer_->cancel();
+  }
+
+  if (dataset_reader_ && dataset_streaming_started_) {
+    dataset_reader_->stopStreaming();
+    dataset_streaming_started_ = false;
+  }
+
+  if (estimator_) {
+    estimator_->stopThreading();
+    if (parameters_.estimator.do_final_ba) {
+      LOG(INFO) << "Final full BA...";
+      estimator_->doFinalBa();
+    }
+    estimator_->writeFinalTrajectoryCsv();
+    if (parameters_.estimator.do_final_ba) {
+      estimator_->saveMap();
+    }
+  }
+
+  if (ros_initialized_.load()) {
+    LOG(INFO) << "Total processing time " << (okvis::Time::now() - start_time_)
+              << " s";
+  }
+  cv::destroyAllWindows();
+}
+
+RCLCPP_COMPONENTS_REGISTER_NODE(OkvisSynchronousNode)
