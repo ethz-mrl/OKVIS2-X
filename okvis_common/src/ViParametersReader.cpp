@@ -237,6 +237,15 @@ void ViParametersReader::readConfigFile(const std::string& filename) {
     LOG(INFO) << "No LiDAR declared";
   }
 
+  if(file["multisession"].isMap()) {
+    viParameters_.multisession = okvis::MultisessionParameters();
+    parseEntry(file["multisession"], "map", (*viParameters_.multisession).mapPath);
+    parseEntry(file["multisession"], "stdev_translation", (*viParameters_.multisession).stdevTranslation);
+    parseEntry(file["multisession"], "stdev_rotation", (*viParameters_.multisession).stdevRotation);
+    parseEntry(file["multisession"], "global_matcher_resolution", (*viParameters_.multisession).globalMatcherResolution);
+    parseEntry(file["multisession"], "local_matcher_resolution", (*viParameters_.multisession).localMatcherResolution);
+  }
+
   //camera parameters.
   parseEntry(file["camera_parameters"], "timestamp_tolerance",
              viParameters_.camera.timestamp_tolerance);

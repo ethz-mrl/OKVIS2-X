@@ -263,6 +263,10 @@ To define a new custom preset, simply add a `CMakeUserPresets.json` file, e.g.
       ]
     }
 
+Multi-session SLAM uses [KISS-Matcher](https://github.com/MIT-SPARK/KISS-Matcher) for global alignment followed by GICP in pcl. To build this:
+
+    cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_MULTISESSION=ON ..
+
 ### Running the synchronous applications for dataset processing ###
 To run a synchronous processing of datasets (as used for the paper results), there are the following apps:
 * `okvis_app_synchronous`: Visual(-Inertial) Mode with optional Fusion of GNSS
@@ -270,6 +274,7 @@ To run a synchronous processing of datasets (as used for the paper results), the
 * `okvis2x_app_snetwork_synchronous`: Runs OKVIS2-X with dense mapping based on Depth Prediction from the Stereo Network
 * `okvis2x_app_depthfusion_synchronous`: Runs OKVIS2-X with dense mapping based on Depth Fusion (adding MVS network)
 * `okvis2x_app_language_synchronous`: FindAnything (see [here](eval/findanything/replica/) for evaluation details)
+* `okvis2x_app_multisession_synchronous`: Runs OKVIS2-X with LiDAR submap-based multi-session SLAM
 
 The apps can be run as follows:
 ```bash
@@ -286,6 +291,9 @@ The apps can be run as follows:
 
 # Example 4) FindAnything
 ./okvis2x_app_language_synchronous ../config/replica/okvis2.yaml ../config/replica/se2.yaml /path/to/replica/dataset/ /path/to/output/directory/
+
+# Example 5) Visual-Inertial-LiDAR multi-session configuration
+./okvis2x_app_multisession_synchronous ../config/vbr/okvis2-lidar-handheld.yaml ../config/vbr/se2-lidar-handheld.yaml /path/to/vbr/colosseum/ /path/to/output/directory/
 ```
 * `okvis2-config`: parameter file for state-estimation related parameters
 * `se2-config`: parameter file for mapping related parameters
@@ -302,6 +310,9 @@ You find examples for the datasets used in the paper in the respective subfolder
     * `okvis2-[slam/vio]_trajectory.csv` : causal trajectory
     * `okvis2-[slam/vio]-final_trajectory.csv` : non-causal (loop-closed) trajectory
     * `okvis2-[slam/vio]-final-ba_trajectory.csv` : after final Bundle Adjustment (BA, if specified in config file)
+    * `okvis2-[slam/vio]-multisession_trajectory.csv` : causal trajectory referenced at the map frame.
+    * `okvis2-[slam/vio]-final-multisession_trajectory.csv` : non-causal (loop-closed) trajectory referenced at the map frame.
+    * `okvis2-[slam/vio]-final-ba-multisession_trajectory.csv` : after final Bundle Adjustment referenced at the map frame.
   * (with dense mapping enabled): Meshes of submaps (*.ply format); can be viewed e.g. in ParaView or MeshLab
   * Additional FindAnything outputs:
     * Mesh Faces colored according to Object ID
@@ -428,6 +439,21 @@ You find examples for the datasets used in the paper in the respective subfolder
 
   When running **FindAnything**, you have to ensure that there is a camera defined to have RGB data and a camera that has depth information. Please check our wiki for more information! 
 
+  #### LiDAR submap-based Multi-session SLAM
+  To run multi-session SLAM, you need to add multisession field in `okvis2-config`. Please note that our multi-session currently only supports LiDAR-based submaps. Make sure that you have set following fields.
+  ```yaml
+  multisession:
+    map: <path-to-pointcloud.pcd>
+    stdev_translation: 0.06 # [m]
+    stdev_rotation: 0.06 # [rad]
+    global_matcher_resolution: 0.5 # voxel downsampling resolution in KISS-Matcher [m]
+    local_matcher_resolution: 0.5 # voxel downsampling resolution in ICP [m]
+  lidar: 
+    ...
+  output_parameters:
+    enable_submapping: true
+  ```
+
   #### Pretrained models for depth networks
   We provide pretrained models, which predict both depth and its pixel-wise uncertainty, for the stereo network based on [Unimatch](https://github.com/autonomousvision/unimatch) and multi-view stereo network based on [SimpleRecon](https://github.com/nianticlabs/simplerecon). Please note that we provide two versions of the stereo network: `stereo-indoor-sigma.pt` and `stereo-mix-sigma.pt`. Please specify which model you would use in the top-level CMakeLists.txt. We used `stereo-indoor-sigma.pt` for the EuRoC and Hilti-Oxford dataset and `stereo-mix-sigma.pt` for the VBR dataset in the paper's evaluation.
 
@@ -521,6 +547,8 @@ You find examples for the datasets used in the paper in the respective subfolder
 
   Currently, the lidar nodes only support `-DUSE_COLIDMAP=OFF` (colour fusion is not implemented).
 
+  For the multi-session, please set `-DBUILD_MULTISESSION=ON`.
+
   #### Running ROS2 nodes ####
 
   In this repository, the *pure OKVIS* nodes can be run by running the OKVIS2-X nodes in V(I)-only mode by setting parameters in the config file (i.e. **parameters.output.enable_submapping = false** or additionally **parameters.imu.use=false** for Vision Only).
@@ -555,6 +583,12 @@ You find examples for the datasets used in the paper in the respective subfolder
   ```bash
   ros2 launch okvis okvis2x_node_subscriber.launch.xml config_filename:=[config] se_config_filename:=[se2_config] \
       depth_image:=true
+  ```
+
+  For the LiDAR submap-based multi-session SLAM, you need `multisession` field in `config` (please see Configuration section for more details.),
+  ```bash
+  ros2 launch okvis okvis2x_node_subscriber.launch.xml config_filename:=[config] se_config_filename:=[se2_config] \
+      lidar:=true
   ```
 
   **Notes:**

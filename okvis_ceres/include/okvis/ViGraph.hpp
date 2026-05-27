@@ -52,6 +52,7 @@
 #include <okvis/ceres/ReprojectionError.hpp>
 #include <okvis/ceres/ImuError.hpp>
 #include <okvis/ceres/PoseError.hpp>
+#include <okvis/ceres/MultisessionPoseError.hpp>
 #include <okvis/ceres/RelativePoseError.hpp>
 #include <okvis/ceres/TwoPoseGraphError.hpp>
 #include <okvis/ceres/SpeedAndBiasError.hpp>
@@ -455,6 +456,12 @@ class ViGraph
   /// \brief Unfreeze External GPS Trafo (T_GW)
   void unfreezeGpsExtrinsics();
 
+  /// \brief Freeze the multi-session extrinsic (T_WprevWcur)
+  void freezeMultisessionExtrinsics();
+
+  /// \brief Unfreeze the multi-session extrinsic (T_WprevWcur
+  void unfreezeMultisessionExtrinsics();
+
   /// \brief Get the current GPS Status of the Graph
   gpsStatus getGpsStatus(){return gpsStatus_;};
 
@@ -590,6 +597,33 @@ class ViGraph
                                      std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>>& pointCloud,
                                      std::vector<float> sensorError, bool isLidar = false, const std::string robustFunction = "Tukey");
 
+  /**
+   * \brief Add the multi-session pose prior.
+   * @param id The frame id when the extrinsic prior is added.
+   * @param T_WprevWcur The prior of the extrinsic T_{Wprevious}{Wcurrent}, usually the very first global matching pose.
+   * \return Returns true if successful.
+   */
+  bool addMultisessionExtrinsicPrior(const uint64_t& id,
+                                     const kinematics::Transformation& T_WprevWcur);
+
+  /**
+   * \brief Remove previous residual and update the multi-session pose prior.
+   * @param T_WprevWcur The prior of the extrinsic T_{Wprevious}{Wcurrent}.
+   * \return Returns true normally.
+   */
+  bool updateMultisessionExtrinsicPrior(const kinematics::Transformation& T_WprevWcur);
+  
+  /**
+   * \brief Add the multi-session pose measurement.
+   * @param id The frame id of the submap.
+   * @param T_WprevScur The multisession pose measurement T_{Wprevious}{Scurrent}.
+   * @param stdevTranslation The 1-sigma of the pose measurement in meter.
+   * @param stdevRotation The 1-sigma of the pose measurement in radian.
+   * \return Returns true if successful.
+   */
+  bool addMultisessionPose(const uint64_t& id, const kinematics::Transformation& T_WprevScur,
+                           double stdevTranslation, double stdevRotation);
+
   // get/set states
   /**
    * @brief Get the pose (T_WS).
@@ -622,6 +656,9 @@ class ViGraph
    * @return The trafo (T_GW).
    */
   const kinematics::TransformationCacheless & T_GW(StateId id) const;
+
+  /// \brief Get the multi-session extrinsic.
+  const kinematics::TransformationCacheless & T_WprevWcur() const;
 
   /// \brief Is it a keyframe?
   /// \brief id The state ID in question.
@@ -726,6 +763,12 @@ class ViGraph
   /// \param csvFilePrefix File Prefix vor csv files
   void writeLidarDebugStatisticsCsv(const std::string& csvFilePrefix);
 
+  /// \brief Set the multi-session extrinsic.
+  bool setMultisessionExtrinsic(const kinematics::Transformation& T_WprevWcur);
+
+  /// \brief multisession frame id getter.
+  std::vector<StateId> multisessionFrameIds() { return multisessionFrameIds_; };
+
 protected:
 
   /// \brief Check observation consistency.
@@ -790,6 +833,7 @@ protected:
     std::shared_ptr<ceres::SpeedAndBiasParameterBlock> speedAndBias; ///< Speed/bias param. block.
     std::vector<std::shared_ptr<ceres::PoseParameterBlock>> extrinsics; ///< Extinsics param. block.
     std::shared_ptr<ceres::PoseParameterBlock> T_GW; ///< world to global transform param. block.
+    std::shared_ptr<ceres::PoseParameterBlock> T_WprevWcur; ///< current world to previous world block.
 
     // error terms
     std::map<KeypointIdentifier, Observation> observations; ///< All observations per keypoint.
@@ -809,6 +853,7 @@ protected:
     std::vector<SubmapAlignmentFactor> submapReferenceLinks;
     std::vector<SubmapAlignmentFactor> submapLinks;
     size_t gpsMode; ///< Status of GPS (Re-)Initialization.
+    std::vector<::ceres::ResidualBlockId> multisessionExtrinsicResIds; ///< bookkeeping for final-BA.
 
     // attributes
     bool isKeyframe = false; ///< Is it a keyframe?
@@ -928,6 +973,9 @@ protected:
   };
   std::vector<lidarDbgInfo> lidarDbgInfos_;
   bool debugLidarResiduals_ = false;
+
+  /// \brief Frame ids when the global pose was added to the graph.
+  std::vector<StateId> multisessionFrameIds_;
 
 };
 

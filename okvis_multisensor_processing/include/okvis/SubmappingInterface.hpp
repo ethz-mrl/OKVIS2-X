@@ -491,6 +491,18 @@ namespace okvis {
           alignCallback_ = alignCallback;
         }
 
+        /// @brief Multi-session callback function definition.
+        typedef std::function<
+                bool(const uint64_t& id,
+                     const kinematics::Transformation& T_submap,
+                     const std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>>& pointCloud)> MultisessionCallback;
+
+        /// @brief  Multi-session callback function.
+        void setMultisessionCallback(const MultisessionCallback& multisessionCallback) {
+          multisessionCallback_ = multisessionCallback;
+        }
+
+        /// @param languageDescriptor 
         void setLanguageEmbedding(const Descriptor& languageDescriptor) {
           std::lock_guard _(language_embedding_mtx);
           languageDescriptor_ = languageDescriptor;
@@ -828,6 +840,7 @@ namespace okvis {
 
         // Callback for submap alignment
         AlignCallback alignCallback_;
+        MultisessionCallback multisessionCallback_;
         IntegrationPublishCallback integrationPublishCallback_;
 
         kinematics::Transformation T_BS_;

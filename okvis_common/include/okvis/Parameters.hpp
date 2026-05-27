@@ -173,6 +173,15 @@ struct LidarParameters {
     float azimuth_resolution_angle; ///< Resolution angle for the azimuth of the LiDAR sensor
 };
 
+/// @brief Struct to multi-session SLAM
+struct MultisessionParameters {
+  std::string mapPath;
+  double stdevTranslation; ///< 1-sigma of global pose measurement [m]
+  double stdevRotation; ///< 1-sigma of global pose measurement [rad]
+  double globalMatcherResolution; ///< voxel downsampling resolution in KISS-Matcher [m]
+  double localMatcherResolution; ///< the ICP resolution [m]
+};
+
 
 /// @brief Struct to combine all parameters and settings.
 struct ViParameters {
@@ -186,6 +195,7 @@ struct ViParameters {
   EstimatorParameters estimator; ///< Estimator parameters.
   OutputParameters output; ///< Output parameters.
   CameraCalibration rgb;  ///< RGB parameters.
+  std::optional<MultisessionParameters> multisession; ///< Multi-session parameters.
 };
 
 } // namespace okvis

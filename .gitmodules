@@ -16,3 +16,6 @@
 [submodule "supereight2"]
 	path = supereight2
 	url = git@github.com:ethz-mrl/supereight2.git
+[submodule "external/KISS-Matcher"]
+	path = external/KISS-Matcher
+	url = git@github.com:MIT-SPARK/KISS-Matcher.git

@@ -70,6 +70,12 @@ public:
   void setCsvFile(const std::string & filename, bool rpg = false);
 
   /**
+   * @brief Set CSV file.
+   * @param filename Write CSV trajectory referenced in the map frame to this file.
+   */
+  void setMultisessionCsvFile(const std::string & filename);
+
+  /**
    * @brief Set RGB CSV file.
    * @param filename Write CSV trajectory to this file.
    */
@@ -110,6 +116,7 @@ public:
 
 private:
   std::fstream csvFile_; ///< The CSV file.
+  std::fstream csvMultisessionFile_; ///< save traj referenced at the previous world frame.
   std::fstream rgbCsvFile_;  ///< The RGB CSV file.
   bool rpg_ = false; ///< Whether to use the RPG format (instead of EuRoC)
 
@@ -161,6 +168,10 @@ private:
   /// \brief Write state into csv file.
   static bool writeStateToCsv(std::fstream& csvFile, const okvis::State& state,
                               const bool rpg = false);
+
+  /// \brief Write state into csv file.
+  static bool writeMultisessionStateToCsv(std::fstream& csvFile, const okvis::State& state,
+                                          const bool rpg = false);
 
   okvis::kinematics::Transformation _T_AW; ///< Transf. betw. this world coord. & another agent.
 

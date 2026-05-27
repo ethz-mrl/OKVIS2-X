@@ -46,3 +46,13 @@ if(BUILD_TESTS)
   option(INSTALL_GTEST OFF)
   add_subdirectory(googletest)
 endif()
+
+if(BUILD_MULTISESSION)
+  # TODO: test in 24.04.
+  set(USE_SYSTEM_TBB ON)
+  set(USE_SYSTEM_ROBIN OFF)
+  # There is a bug in build/_deps/robin-src/cmake/DownloadProject.CMakeLists.cmake.in
+  copy_if_exists(${CMAKE_CURRENT_SOURCE_DIR}/patches/KISS-Matcher/robin.cmake
+                 ${CMAKE_CURRENT_SOURCE_DIR}/KISS-Matcher/cpp/kiss_matcher/3rdparty/robin/robin.cmake)
+  add_subdirectory(KISS-Matcher/cpp/kiss_matcher)
+endif()

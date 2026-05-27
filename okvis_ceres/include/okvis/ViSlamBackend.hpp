@@ -319,6 +319,11 @@ class ViSlamBackend //: public VioBackendInterface
     return realtimeGraph_.T_GW();
   }
 
+  /// \brief Get the current estimate of multi-session extrinsic
+  kinematics::Transformation T_WprevWcur() const {
+    return realtimeGraph_.T_WprevWcur();
+  }
+
   /// \brief Get gps Measurements
   /// \param states set of states for which GPS measurements should be returned
   /// \param gpsMeasurements[output] Fill with measurements
@@ -661,6 +666,27 @@ class ViSlamBackend //: public VioBackendInterface
                                      std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>>& pointCloud,
                                      std::vector<float> sensorError, bool isLidar=false, const std::string robustFunction = "Tukey");
 
+  /**
+   * \brief Add the multi-session pose measurement.
+   * @param id The frame id of the submap.
+   * @param T_WprevScur The multisession pose measurement T_{Wprevious}{Scurrent}.
+   * @param stdevTranslation The 1-sigma of the pose measurement in meter.
+   * @param stdevRotation The 1-sigma of the pose measurement in radian.
+   * \return Returns true if successful.
+   */
+  bool addMultisessionPose(const uint64_t& id, const kinematics::Transformation& T_WprevScur,
+                           double stdevTranslation, double stdevRotation);
+
+  /**
+   * \brief Redistribute accumulated error identified by the multisession pose measurement.
+   * @param pose_i The start frame id for the adjustment.
+   * @param pose_j The end frame id (therefore the current frame) for the adjustment.
+   * @param T_WprevScur The multisession pose measurement of pose_j.
+   * \return Returns true if successful.
+   */
+  bool adjustMultisessionTrajectory(StateId pose_i , StateId pose_j,
+                                    const kinematics::Transformation& T_WprevScur);
+
   /// \brief Clears the underlying graphs and resets everything (so you can re-start).
   void clear();
 
@@ -784,6 +810,19 @@ private:
       std::string robustFunction;
   };
   AlignedVector<AddSubmapAlignmentBacklog> addSubmapAlignmentBacklog_;
+
+  struct AddGlobalPoseBacklog {
+    EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+    uint64_t id; ///< The frame id.
+    kinematics::Transformation T_XY; ///< For now, this can be either T_{Wprev}{Wcur} or T_{Wprev}{Scur}.
+    double stdevTranslation; ///< 1-sigma in meter.
+    double stdevRotation; ///< 1-sigma in radian.
+  };
+  AlignedVector<AddGlobalPoseBacklog> addMultisessionPoseBacklog_;
+  AlignedVector<AddGlobalPoseBacklog> addMultisessionPriorBacklog_;
+
+  bool multisessionInit_ = false; ///< is the multi-session extrinsic initialized?
+  const size_t maxLagNum_ = 8; ///< the maximum number of submap frames to be unfronzen in adjustment.
 
   public: /// \todo remove this horrible hack once these are properly being estimated!
   AlignedMap<StateId, AlignedMap<uint64_t, kinematics::Transformation>> T_AiS_; ///< Agent i to World pose (if available).

@@ -940,6 +940,10 @@ void ViSlamBackend::optimiseRealtimeGraph(
       fullState.pose->setEstimate(riter->second.pose->estimate());
       fullState.speedAndBias->setEstimate(riter->second.speedAndBias->estimate());
       fullState.T_GW->setEstimate(riter->second.T_GW->estimate());
+      // Synchronize the multisession extrinsic.
+      if (multisessionInit_) {
+        fullState.T_WprevWcur->setEstimate(riter->second.T_WprevWcur->estimate());
+      }
     }
   }
 
@@ -1747,6 +1751,28 @@ bool ViSlamBackend::synchroniseRealtimeAndFullGraph(std::vector<StateId> &update
   addSubmapAlignmentBacklog_.clear();
   // ----- Submap Alignment End -----
 
+  // Add backlogs for multi-session factors
+  for (auto globalPose : addMultisessionPoseBacklog_) {
+    if (fullGraph_.states_.count(StateId(globalPose.id)) != 0) {
+      fullGraph_.addMultisessionPose(globalPose.id, globalPose.T_XY,
+                                     globalPose.stdevTranslation, globalPose.stdevRotation);
+    }
+  }
+  addMultisessionPoseBacklog_.clear();
+
+  for (auto prior : addMultisessionPriorBacklog_) {
+    if (fullGraph_.states_.count(StateId(prior.id)) != 0) {
+      fullGraph_.addMultisessionExtrinsicPrior(prior.id, prior.T_XY);
+    }
+  }
+  addMultisessionPriorBacklog_.clear();
+
+  // Synchronize the multisession extrinsic.
+  if (multisessionInit_) {
+    const kinematics::Transformation T_fullgraph = fullGraph_.T_WprevWcur();
+    realtimeGraph_.setMultisessionExtrinsic(T_fullgraph);
+  }
+
   // copy the result over now
   for(auto riter = fullGraph_.states_.crbegin(); riter != fullGraph_.states_.crend(); ++riter) {
     if(riter->second.pose->fixed() && riter->second.speedAndBias->fixed()
@@ -2032,6 +2058,12 @@ void ViSlamBackend::doFinalBa(
     fullGraph_.unfreezeGpsExtrinsics();
   }
 
+  // Freeze the multisession extrinsic for the 1st optimization 
+  // to make SLAM (local) trajectory converged.
+  if (multisessionInit_) {
+    fullGraph_.freezeMultisessionExtrinsics();
+  }
+
   // make sure IMU errors are reintegrated if needed
   ceres::ImuError::redoPropagationAlways = true;
 
@@ -2053,6 +2085,15 @@ void ViSlamBackend::doFinalBa(
   } else {
     std::cout << "Running optimisation again without priors (verbose="
               << (verbose?"true)":"false)...") << std::endl;
+  }
+
+  if (multisessionInit_) {
+    // Unfreeze the multisession extrinsic for the 2nd optimization
+    // with already converged SLAM (local) trajectory.
+    fullGraph_.unfreezeMultisessionExtrinsics();
+
+    // Update the extrinsic prior with the up-to-date estimate.
+    fullGraph_.updateMultisessionExtrinsicPrior(fullGraph_.T_WprevWcur());
   }
 
   // optimise
@@ -2191,6 +2232,11 @@ bool ViSlamBackend::saveMap(std::string path)
       // save position
       Eigen::Vector4d hposition = landmark.second.hPoint->estimate();
       Eigen::Vector3d position = hposition.head<3>()/hposition[3];
+      if (multisessionInit_) {
+        auto iterStates = fullGraph_.states_.begin();
+        kinematics::Transformation T_WprevWcur = iterStates->second.T_WprevWcur->estimate();
+        position = (T_WprevWcur.C()*position + T_WprevWcur.r()).eval();
+      }
       file << position[0] << "," << position[1] << "," << position[2];
       file << std::endl;
     }
@@ -2257,6 +2303,7 @@ bool ViSlamBackend::writeFinalCsvTrajectory(const std::string &csvFileName, bool
   }
   for (auto iter = realtimeGraph_.anyState_.begin(); iter != realtimeGraph_.anyState_.end(); ++iter) {
     Eigen::Vector3d p_WS_W;
+    Eigen::Vector3d v_WS;
     Eigen::Quaterniond q_WS;
     SpeedAndBias speedAndBiases;
     std::stringstream time;
@@ -2268,9 +2315,18 @@ bool ViSlamBackend::writeFinalCsvTrajectory(const std::string &csvFileName, bool
       // reconstruct from close keyframe
       const ViGraph::State &keyframeState = realtimeGraph_.states_.at(iter->second.keyframeId);
       kinematics::Transformation T_WS = keyframeState.pose->estimate() * iter->second.T_Sk_S;
-      p_WS_W = T_WS.r();
-      q_WS = T_WS.q();
-      speedAndBiases.head<3>() = keyframeState.pose->estimate().C() * iter->second.v_Sk;
+      if (multisessionInit_) {
+        const kinematics::Transformation T_WprevS = keyframeState.T_WprevWcur->estimate() * T_WS;
+        p_WS_W = T_WprevS.r();
+        q_WS = T_WprevS.q();
+        v_WS = (keyframeState.T_WprevWcur->estimate().C()*keyframeState.pose->estimate().C()) * iter->second.v_Sk;
+      }
+      else {
+        p_WS_W = T_WS.r();
+        q_WS = T_WS.q();
+        v_WS = keyframeState.pose->estimate().C() * iter->second.v_Sk;
+      }
+      speedAndBiases.head<3>() = v_WS;
       speedAndBiases.tail<6>() = keyframeState.speedAndBias->estimate().tail<6>();
       time << iter->second.timestamp.sec << std::setw(9) << std::setfill('0')
             << iter->second.timestamp.nsec;
@@ -2280,9 +2336,18 @@ bool ViSlamBackend::writeFinalCsvTrajectory(const std::string &csvFileName, bool
     } else {
       // read from state
       const ViGraph::State &state = realtimeGraph_.states_.at(iter->first);
-      p_WS_W = state.pose->estimate().r();
-      q_WS = state.pose->estimate().q();
-      speedAndBiases = state.speedAndBias->estimate();
+      if (multisessionInit_) {
+        p_WS_W = state.T_WprevWcur->estimate().C()*state.pose->estimate().r() + state.T_WprevWcur->estimate().r();
+        q_WS = state.T_WprevWcur->estimate().q()*state.pose->estimate().q();
+        v_WS = state.T_WprevWcur->estimate().C()*state.speedAndBias->estimate().head<3>();
+      }
+      else {
+        p_WS_W = state.pose->estimate().r();
+        q_WS = state.pose->estimate().q();
+        v_WS = state.speedAndBias->estimate().head<3>();
+      }
+      speedAndBiases.head<3>() = v_WS;
+      speedAndBiases.tail<6>() = state.speedAndBias->estimate().tail<6>();
       time << state.timestamp.sec << std::setw(9) << std::setfill('0')
             << state.timestamp.nsec;
       nrGps = state.GpsFactors.size();
@@ -2771,6 +2836,94 @@ bool ViSlamBackend::addSubmapAlignmentConstraints(const SupereightMapType* subma
   return realtimeGraph_.addSubmapAlignmentConstraints(submap_ptr, frame_A_id, frame_B_id, pointCloud, sensorError, isLidar, robustFunction);
 }
 
+bool ViSlamBackend::addMultisessionPose(const uint64_t& id, const kinematics::Transformation& T_WprevScur,
+                                        double stdevTranslation, double stdevRotation) {
+  if ((realtimeGraph_.states_.count(StateId(id)) == 0)) {
+    LOG(WARNING) << "State id is not valid: multi-session pose won't be added to the graph.";
+    return false;
+  } 
+
+  if (!multisessionInit_) {
+    multisessionInit_ = true;
+
+    // Initialize the multi-session extrinsic.
+    kinematics::Transformation T_WprevWcur0;
+    const ViGraph::State& state = realtimeGraph_.states_.at(StateId(id));
+    T_WprevWcur0 = T_WprevScur * state.pose->estimate().inverse();
+    realtimeGraph_.setMultisessionExtrinsic(T_WprevWcur0);
+    fullGraph_.setMultisessionExtrinsic(T_WprevWcur0);
+
+    // Add the extrinsic prior.
+    if (!isLoopClosing_ && !isLoopClosureAvailable_) {
+      fullGraph_.addMultisessionExtrinsicPrior(id, T_WprevWcur0);
+    }
+    else {
+      addMultisessionPriorBacklog_.push_back(AddGlobalPoseBacklog{id, T_WprevWcur0, stdevTranslation, stdevRotation});
+    }
+    return realtimeGraph_.addMultisessionExtrinsicPrior(id, T_WprevWcur0);
+  }
+  else {
+    if (!isLoopClosing_ && !isLoopClosureAvailable_) {
+      fullGraph_.addMultisessionPose(id, T_WprevScur, stdevTranslation, stdevRotation);
+    }
+    else {
+      addMultisessionPoseBacklog_.push_back(AddGlobalPoseBacklog{id, T_WprevScur, stdevTranslation, stdevRotation});
+    }
+    const bool isAdded = realtimeGraph_.addMultisessionPose(id, T_WprevScur, stdevTranslation, stdevRotation);
+
+    // this already contains the current id.
+    std::vector<StateId> addedIds = realtimeGraph_.multisessionFrameIds();
+    // To adjust the trajectory, at least 2 multisession pose factors should be added.
+    if (addedIds.size() > 1 && !isLoopClosing_ && !isLoopClosureAvailable_) {
+      TimerSwitchable adjustmentTimer("Multisession 2 Trajectory adjustment");
+      // Find the ids.
+      const StateId id_i = addedIds[addedIds.size()-2]; // the previous submap id.
+      const StateId id_j = addedIds.back(); // the current submap id.
+      LOG(INFO) << "Trajectory adjustment initiated between " << id_j.value() << "-" << id_i.value();
+
+      // Redistribute drift between i and j frames.
+      adjustMultisessionTrajectory(id_i, id_j, T_WprevScur);
+
+      // Realtime optimization: do not optimize multisession extrinsic, it was assumed to be fixed during adjustment.
+      // XXX: this can produce a delay in realtime estimator. The number of max iteration should be tuned accordingly.
+      std::vector<StateId> updatedStatesRealtime;
+      realtimeGraph_.freezeMultisessionExtrinsics();
+      optimiseRealtimeGraph(10, updatedStatesRealtime, 3);
+      realtimeGraph_.unfreezeMultisessionExtrinsics();
+
+      // Decide where to unfreeze frames: the default is the second submap,
+      // because the first submap was added only as prior.
+      StateId meltId = addedIds[1];
+      if (addedIds.size() > maxLagNum_) {
+        meltId = addedIds[addedIds.size()-maxLagNum_];
+      }
+
+      // Find the oldest fronzen id in realtimeGraph.
+      StateId newestFronzenId;
+      for (auto rit=realtimeGraph_.states_.crbegin(); rit!=realtimeGraph_.states_.crend(); ++rit) {
+        if (rit->second.pose->fixed()) {
+          newestFronzenId = rit->first;
+          break;
+        }
+      }
+
+      // Do not overwrite visual loop-closure. And, make sure that
+      // meltId is always older than the newest fronzen id in realtime graph.
+      if (!needsFullGraphOptimisation_ && meltId < newestFronzenId) {
+        // Make sure that we have unfreeze frames starting from meltId.
+        fullGraph_.freezePosesUntil(meltId);
+        fullGraph_.freezeSpeedAndBiasesUntil(meltId);
+        fullGraph_.unfreezePosesFrom(meltId);
+        fullGraph_.unfreezeSpeedAndBiasesFrom(meltId);
+        needsFullGraphOptimisation_ = true;
+      }
+      adjustmentTimer.stop();
+    }
+
+    return isAdded;
+  }
+}
+
 StateId ViSlamBackend::currentKeyframeStateId(bool considerLoopClosureFrames) const
 {
   StateId currentFrame = currentStateId();
@@ -2991,6 +3144,105 @@ double ViSlamBackend::overlapFraction(const MultiFramePtr frameA,
 void ViSlamBackend::writeLidarDebugStatisticsCsv(const std::string& csvFilePrefix)
 {
   realtimeGraph_.writeLidarDebugStatisticsCsv(csvFilePrefix);
+}
+
+// Adapted from ViSlamBackend::attemptFullGpsAlignment.
+bool ViSlamBackend::adjustMultisessionTrajectory(StateId pose_i , StateId pose_j,
+                                                 const kinematics::Transformation& T_WprevScur) {
+  OKVIS_ASSERT_TRUE(Exception, !isLoopClosing_, "Loop closure still running")
+  OKVIS_ASSERT_TRUE(Exception, !isLoopClosureAvailable_, "loop closure not finished, cannot merge landmarks")
+
+  // check if poses exist, signal unsuccessful otherwise
+  if(realtimeGraph_.states_.count(pose_i) == 0) {
+    return false;
+  }
+  if(realtimeGraph_.states_.count(pose_j) == 0) {
+    return false;
+  }
+
+  // Assume T_WprevWcur is known (or reasonably converged to the true value.) 
+  // So, the measured T_WcurScur (T_meas) from multisession is computed.
+  const kinematics::Transformation T_meas = realtimeGraph_.T_WprevWcur().inverse()*T_WprevScur;
+
+  // Now, I omit "cur" in Wcur for clean notation.
+  // Note that "prev" and "cur" are over multiple sessions, i and j are time instances in "cur".
+  const kinematics::Transformation T_WSi = realtimeGraph_.pose(pose_i); // the previous pose.
+  const kinematics::Transformation T_WSj = realtimeGraph_.pose(pose_j); // the current pose.
+  const kinematics::Transformation delta_T = T_meas * T_WSj.inverse(); // T_Wcur(meas)_Wcur(est).
+
+  // Count the number of frames between i and j to redistribute the drift.
+  int numVariableStates = 0; // number of varying states
+  for(auto iter = realtimeGraph_.states_.find(pose_i);
+      iter != realtimeGraph_.states_.end(); ++iter) {
+    numVariableStates++;
+  }
+
+  // Compute distanced between frames to redistribute the drift.
+  double distanceTravelled = 0.0;
+  kinematics::Transformation T_WS_i = realtimeGraph_.states_.at(pose_i).pose->estimate();
+  auto iter = realtimeGraph_.states_.find(pose_i);
+  std::vector<double> distances;
+  ++iter;
+  for(; iter != realtimeGraph_.states_.end(); ++iter) {
+    kinematics::Transformation T_WS_j = iter->second.pose->estimate();
+    const double ds = (T_WS_j.r()-T_WS_i.r()).norm();
+    distances.push_back(ds);
+    distanceTravelled += ds;
+    T_WS_i = T_WS_j;
+  }
+
+  // compute rotation increment for the later averaging
+  Eigen::AngleAxisd aa(delta_T.q());
+  aa.angle() = aa.angle() * (1.0 / double(numVariableStates));
+  const kinematics::Transformation T_WW(Eigen::Vector3d(0.0,0.0,0.0), Eigen::Quaterniond(aa));
+  // Q) Do we need this?
+  kinematics::Transformation T_WS_prev = realtimeGraph_.pose(pose_i);
+  kinematics::Transformation T_WS = realtimeGraph_.pose(pose_i);
+  iter = realtimeGraph_.states_.find(pose_i);
+  iter++;
+  for( ; iter != realtimeGraph_.states_.end(); ++iter) {
+    const kinematics::Transformation T_WSk_old = iter->second.pose->estimate();
+    const kinematics::Transformation T_SS = T_WS_prev.inverse()*T_WSk_old;
+    T_WS_prev = T_WSk_old;
+    T_WS = T_WW *  T_WS * T_SS; // T_WS is rotation-only corrected pose.
+  }
+
+  // dr_W is the drift residual when the rotation drift is corrected.
+  const Eigen::Vector3d dr_W = T_meas.r()-T_WS.r();
+
+  // compute full adjustments
+  T_WS_prev = realtimeGraph_.pose(pose_i);
+  T_WS = realtimeGraph_.pose(pose_i);
+  iter = realtimeGraph_.states_.find(pose_i);
+  iter++;
+  int ctr = 0;
+  double r = 0.0;
+  for( ; iter != realtimeGraph_.states_.end(); ++iter) {
+    const kinematics::Transformation T_WSk_old = iter->second.pose->estimate();
+    const kinematics::Transformation T_SS = T_WS_prev.inverse()*T_WSk_old;
+    T_WS_prev = T_WSk_old;
+    // we weight distance adjustments by distance travelled, and rotation uniformly.
+    r +=  distances.at(ctr) / distanceTravelled;
+    T_WS = T_WW * T_WS * T_SS;
+    ++ctr;
+    const kinematics::Transformation T_WS_set(T_WS.r() + r*dr_W, T_WS.q());
+    const kinematics::Transformation T_Wnew_Wold = T_WS_set * T_WSk_old.inverse();
+    SpeedAndBias speedAndBias = iter->second.speedAndBias->estimate();
+    speedAndBias.head<3>() = (T_Wnew_Wold.C() * speedAndBias.head<3>()).eval();
+    realtimeGraph_.setPose(iter->first, T_WS_set);
+    fullGraph_.setPose(iter->first, T_WS_set);
+    realtimeGraph_.setSpeedAndBias(iter->first, speedAndBias);
+    fullGraph_.setSpeedAndBias(iter->first, speedAndBias);
+  }
+
+  /// update landmarks
+  for(auto iter = realtimeGraph_.landmarks_.begin(); iter != realtimeGraph_.landmarks_.end(); ++iter) {
+    Eigen::Vector4d hPointNew = delta_T * iter->second.hPoint->estimate();
+    realtimeGraph_.setLandmark(iter->first, hPointNew, iter->second.hPoint->initialized());
+    fullGraph_.setLandmark(iter->first, hPointNew, iter->second.hPoint->initialized());
+  }
+
+  return true;
 }
 
 }  // namespace okvis

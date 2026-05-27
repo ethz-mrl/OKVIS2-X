@@ -53,15 +53,18 @@ void Publisher::setupNode(std::shared_ptr<rclcpp::Node> node)
   pubTransform_ =         node_->create_publisher<geometry_msgs::msg::TransformStamped>("okvis_transform", default_qos_);
   const int qosDepth = node_->declare_parameter<int>("qos_depth", 256);
   auto submap_qos = rclcpp::QoS(rclcpp::KeepLast(qosDepth));
-  submap_qos.reliable();
+  submap_qos.reliable().transient_local();
   auto pose_graph_qos = rclcpp::QoS(rclcpp::KeepLast(1));
-  pose_graph_qos.reliable();
+  pose_graph_qos.reliable().transient_local();
   pubMesh_ =              node_->create_publisher<visualization_msgs::msg::Marker>("okvis_mesh", default_qos_);
   pubSubmapVisualMesh_ =  node_->create_publisher<okvis_msgs::msg::SubmapVisualMesh>("submap_visual_mesh", submap_qos);
   pubSubmapObjectTable_ = node_->create_publisher<okvis_msgs::msg::SubmapObjectTable>("submap_object_table", submap_qos);
   pubPoseGraph_ =         node_->create_publisher<nav_msgs::msg::Path>("pose_graph", pose_graph_qos);
   pubPointsMatched_ =     node_->create_publisher<sensor_msgs::msg::PointCloud2>("okvis_points_matched", default_qos_);
   pubPointsAlignment_ =   node_->create_publisher<sensor_msgs::msg::PointCloud2>("okvis_points_alignment", default_qos_);
+  pubMultisessionMatched_ = node->create_publisher<sensor_msgs::msg::PointCloud2>("okvis_multisession_matched", default_qos_);
+  pubMultisessionMap_ =     node->create_publisher<sensor_msgs::msg::PointCloud2>("okvis_multisession_map", default_qos_);
+  tfBroadcaster_ =          node->create_publisher<tf2_msgs::msg::TFMessage>("/tf", default_qos_);
 
   // get the mesh, if there is one
   // where to get the mesh from
@@ -207,6 +210,29 @@ void Publisher::publishEstimatorUpdate(
 
   // publish current pose
   pubTransform_->publish(*poseMsg);
+  auto tfMsg = std::make_shared<tf2_msgs::msg::TFMessage>();
+  tfMsg->transforms.push_back(*poseMsg);
+
+  // Multi-session extrinsic
+  const kinematics::Transformation T_WprevWcur = state.T_WprevWcur;
+  auto extrinsicMsg = std::make_shared<geometry_msgs::msg::TransformStamped>();
+  extrinsicMsg->child_frame_id = "world";
+  extrinsicMsg->header.frame_id = "map";
+  extrinsicMsg->header.stamp = t;
+
+  extrinsicMsg->transform.rotation.x = T_WprevWcur.q().x();
+  extrinsicMsg->transform.rotation.y = T_WprevWcur.q().y();
+  extrinsicMsg->transform.rotation.z = T_WprevWcur.q().z();
+  extrinsicMsg->transform.rotation.w = T_WprevWcur.q().w();
+
+  extrinsicMsg->transform.translation.x = T_WprevWcur.r().x();
+  extrinsicMsg->transform.translation.y = T_WprevWcur.r().y();
+  extrinsicMsg->transform.translation.z = T_WprevWcur.r().z();
+
+  tfMsg->transforms.push_back(*extrinsicMsg);
+
+  // Publish transforms.
+  tfBroadcaster_->publish(*tfMsg);
 
   // check if empty
   if(updatedStates->empty()) {
@@ -675,6 +701,83 @@ void Publisher::publishAlignmentPointsAsCallback(const okvis::Time& timestamp, c
   auto alignPointsMsg = std::make_shared<sensor_msgs::msg::PointCloud2>();
   pcl::toROSMsg(alignPoints, *alignPointsMsg);
   pubPointsAlignment_->publish(*alignPointsMsg);
+}
+
+void Publisher::publishMultisessionCallback(const okvis::Time& timestamp, const okvis::kinematics::Transformation& T_WprevScur,
+                                            const std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>>& src,
+                                            const std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>>& tgt) {
+  // Publish the offline map only once.
+  // Please note that this won't be rendered again with the up-to-date /tf in rviz,
+  // since this was already published in the past.
+  rclcpp::Time t(timestamp.sec, timestamp.nsec);
+  if (!isMapPublished_ && tgt.size() > 0) {
+    // Convert target pointcloud.
+    pcl::PointCloud<pcl::PointXYZRGB> tgtCloud;
+    tgtCloud.reserve(tgt.size());
+    for (const auto& pt: tgt) {
+      tgtCloud.push_back(pcl::PointXYZRGB());
+      tgtCloud.back().x = pt[0];
+      tgtCloud.back().y = pt[1];
+      tgtCloud.back().z = pt[2];
+      tgtCloud.back().r = 128;
+      tgtCloud.back().g = 128;
+      tgtCloud.back().b = 128;
+    }
+    tgtCloud.header.frame_id = "map";
+    #if PCL_VERSION >= PCL_VERSION_CALC(1,7,0)
+      std_msgs::msg::Header header;
+      header.stamp = t;
+      tgtCloud.header.stamp = pcl_conversions::toPCL(header).stamp;
+    #else
+      tgtCloud.header.stamp = t;
+    #endif
+
+    auto tgtCloudMsg = std::make_shared<sensor_msgs::msg::PointCloud2>();
+    pcl::toROSMsg(tgtCloud, *tgtCloudMsg);
+    pubMultisessionMap_->publish(*tgtCloudMsg);
+    isMapPublished_ = true;
+  }
+
+  // Convert source pointcloud.
+  static std::mt19937 colorGen(std::random_device{}());
+  static std::uniform_int_distribution<int> colorDist(0,255);
+  const uint8_t colorRed = colorDist(colorGen);
+  const uint8_t colorGreen = colorDist(colorGen);
+  const uint8_t colorBlue = colorDist(colorGen);
+  const int downsampleRate = 20;
+  size_t downsampler = 0;
+  pcl::PointCloud<pcl::PointXYZRGB> srcCloud;
+  srcCloud.reserve(src.size()/downsampleRate);
+  for (const auto& pt: src) {
+    // Do simple downsampling for visualization.
+    downsampler++;
+    if (downsampler % downsampleRate != 0) {
+      continue;
+    }
+    srcCloud.push_back(pcl::PointXYZRGB());
+    const Eigen::Vector3f point = T_WprevScur.T3x4().cast<float>() * pt.homogeneous();
+    srcCloud.back().x = point[0];
+    srcCloud.back().y = point[1];
+    srcCloud.back().z = point[2];
+    srcCloud.back().r = colorRed;
+    srcCloud.back().g = colorGreen;
+    srcCloud.back().b = colorBlue;
+  }
+
+  // Set the header.
+  srcCloud.header.frame_id = "map";
+  #if PCL_VERSION >= PCL_VERSION_CALC(1,7,0)
+    std_msgs::msg::Header header;
+    header.stamp = t;
+    srcCloud.header.stamp = pcl_conversions::toPCL(header).stamp;
+  #else
+    srcCloud.header.stamp = t;
+  #endif
+
+  // and now publish them:
+  auto srcCloudMsg = std::make_shared<sensor_msgs::msg::PointCloud2>();
+  pcl::toROSMsg(srcCloud, *srcCloudMsg);
+  pubMultisessionMatched_->publish(*srcCloudMsg);
 }
 
 void Publisher::publishRealTimePropagation(const okvis::Time& time, const Eigen::Vector3d& position, const Eigen::Quaterniond& orientation, 

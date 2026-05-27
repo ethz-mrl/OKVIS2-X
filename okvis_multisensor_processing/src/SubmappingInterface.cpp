@@ -350,6 +350,11 @@ namespace okvis {
 
   bool SubmappingInterface::addLidarMeasurement(const okvis::Time &stamp,
                                                   const Eigen::Vector3d &ray) { // ToDo: adjust logic for lidar (consider large number of measurements)
+    // Check if ray contrains inf or nan.
+    if (!ray.allFinite()) {
+      return false;
+    }
+    
     // Create an OKVIS LiDAR measurement.
     LidarMeasurement lidarMeasurement;
     lidarMeasurement.timeStamp = stamp;
@@ -499,7 +504,7 @@ namespace okvis {
       numMessages = supereightFrames_.Size() + stateUpdates_.Size();
       if(numMessages == 0 && seSubmapLookup_.size() > 0 && !isProcessingSeFrame_){
 
-        if(lidarSensors_){
+        if(lidarSensors_){          
           lidarMap2MapFactors();
 
           if(visualizeSubmaps_) {
@@ -762,6 +767,47 @@ namespace okvis {
             if(submapCounter_ > 1){
               previousSubmap_ = seSubmapLookup_[prevKeyframeId_].map.get();
               previousSubmapId_ = prevKeyframeId_;
+
+              // Call MultisessionSlam::addSubmap.
+              if (multisessionCallback_) {
+                // Compute the current submap pose for later usage.
+                const Eigen::Isometry3f T_ScurSprev =
+                  seSubmapLookup_[supereightFrame.keyFrameId].T_WK.inverse() * seSubmapLookup_[prevKeyframeId_].T_WK;
+                const kinematics::Transformation T_WScur =
+                  kinematics::Transformation(seSubmapLookup_[supereightFrame.keyFrameId].T_WK.matrix().cast<double>());
+
+                if (lidarSensors_) {
+                  // Convert pointclouds from the previous submap to the current submap.
+                  std::vector<Eigen::Vector3d, Eigen::aligned_allocator<Eigen::Vector3d>> voxelHashPcl = submapAlignBlock_.voxelHashMap.Pointcloud();
+                  std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>> voxelHashPclScur(voxelHashPcl.size());
+                  for(size_t i = 0; i < voxelHashPcl.size(); i++){
+                    // This should be R*p+t
+                    voxelHashPclScur[i] = T_ScurSprev*voxelHashPcl[i].cast<float>();
+                  }
+                  multisessionCallback_(supereightFrame.keyFrameId, T_WScur, voxelHashPclScur);
+
+                  // Clear the voxel downsampling points if we are not using the map-to-map factor.
+                  if (!submapConfig_.useMap2MapFactors) {
+                    submapAlignBlock_.voxelHashMap.Clear();
+                  }
+                }
+                else if (cameraSensors_) {
+                  std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>> warpedPointcloud(submapAlignBlock_.pointCloud_B.size());
+                  for (size_t i = 0; i < submapAlignBlock_.pointCloud_B.size(); i++) {
+                    warpedPointcloud[i] = T_ScurSprev*submapAlignBlock_.pointCloud_B[i];
+                  }
+                  multisessionCallback_(supereightFrame.keyFrameId, T_WScur, warpedPointcloud);
+
+                  // Clear the pointB here if we are not using the map-to-map factor.
+                  if (!submapConfig_.useMap2MapFactors) {
+                    submapAlignBlock_.pointCloud_B.clear();
+                    submapAlignBlock_.sigma_B.clear();
+                  }
+                }
+                else {
+                  LOG(WARNING) << "There is no valid sensor for multi-session SLAM. Please set a lidar or depth camera.";
+                }
+              }
             }
 
             addSubmapAlignmentFactors(supereightFrame);
@@ -973,7 +1019,7 @@ namespace okvis {
                 last_integrated_state_ = supereightFrame.frameData_.rbegin()->first;
                 diIntegration.stop();
 
-                if (submapConfig_.useMap2MapFactors) {
+                if (submapConfig_.useMap2MapFactors || viParameters_.multisession) {
                   updateDepthAlignBlock(depthData, T_WK, depthImage_idx);
                 }
               } catch (const std::exception& e) {
@@ -1897,6 +1943,10 @@ namespace okvis {
 
   
   void SubmappingInterface::lidarMap2MapFactors() {
+    if (!submapConfig_.useMap2MapFactors) {
+      LOG(WARNING) << "Please set use_map_to_map_factors if you want to use map-to-map factors.";
+      return;
+    }
     okvis::Time t_cb;
     t_cb.fromNSec(submapAlignBlock_.frame_B_id);
 
@@ -2015,7 +2065,7 @@ namespace okvis {
     // Measurements in SE Frame are pairs of T_WL (lidar in world frame), r_L (ray in lidar frame)
     // for integration as well as for map-to-map factors, points have to be relative to the submap frame
     std::vector<Eigen::Vector3d, Eigen::aligned_allocator<Eigen::Vector3d>> onlyRays;
-    if(submapConfig_.useMap2MapFactors) {
+    if(submapConfig_.useMap2MapFactors || viParameters_.multisession) {
       onlyRays.reserve(vecRayMeasurements.size());
     }
 
@@ -2035,7 +2085,7 @@ namespace okvis {
       const auto voxel = Voxel((point_K / (mapConfig_.res / 2.0f)).cast<int>());
       if(allocatedVoxels.insert(voxel).second){
         vecRayMeasurements[write_idx++] = std::pair<Eigen::Isometry3f, Eigen::Vector3f>(T_KL, rayMeasurement.second);
-        if(submapConfig_.useMap2MapFactors){
+        if(submapConfig_.useMap2MapFactors || viParameters_.multisession){
           onlyRays.push_back(point_K.cast<double>());
         }
       }

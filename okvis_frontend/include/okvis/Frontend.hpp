@@ -312,13 +312,15 @@ private:
    * @param[in]  currentFrameId         ID of the current frame that should be matched against
    *                                    keyframes.
    * @param[in]  loopClosureLandmarksToUseExclusively Use these landmarks exclusively, if supplied.
+   * @param[out] usedLmIds Which loop landmarks were actually added to the graph for debugging purpose.
    * @return The number of matches in total.
    */
   template<class CAMERA_GEOMETRY>
   int matchToMap(Estimator& estimator,
                  const okvis::ViParameters& params,
                  const uint64_t currentFrameId,
-                 const std::set<LandmarkId>* loopClosureLandmarksToUseExclusively = nullptr);
+                 const std::set<LandmarkId>* loopClosureLandmarksToUseExclusively = nullptr,
+                 std::set<LandmarkId>* usedLmIds = nullptr);
 
   /**
    * @brief Match the frames inside the multiframe to each other to initialise new landmarks.
@@ -515,6 +517,9 @@ private:
       const MapPoints& pointMap, size_t im, const MultiFramePtr&  multiFrame,
       std::vector<double>& distances, std::vector<LandmarkId>& lmIds,
       AlignedVector<Eigen::Vector4d>& hps_W, std::vector<size_t>& ctrs) const;
+
+  /// \brief Draw loop-closured landmarks onto the images.
+  cv::Mat drawLoopclosureLandmarks(const MultiFrame& frame, const std::set<LandmarkId>& lmIds);
 
   std::atomic_bool trackingLost_; ///< Is the tracking currently lost?
 

@@ -33,7 +33,9 @@
 #include <okvis/ThreadedSlam.hpp>
 #include <okvis/TrajectoryOutput.hpp>
 #include <okvis/SubmappingInterface.hpp>
-
+#if defined(OKVIS_MULTISESSION)
+#include <okvis/MultisessionSlam.hpp>
+#endif
 
 int main(int argc, char **argv)
 {
@@ -130,7 +132,26 @@ int main(int argc, char **argv)
     seInterface->setBlocking(true);
   }
 
+  bool isMultisession = false;
+  #if defined(OKVIS_MULTISESSION)
+  // Setup the multi-session matcher.
+  isMultisession = (parameters.multisession ? true : false) && isSubmapping && isLidar;
+  if (parameters.multisession && (!isSubmapping || !isLidar)) {
+    LOG(WARNING) << "Currently, multis-session with LiDAR submaps is supported. \
+      Please set enable_submapping and lidar in okvis2-config file.";
+  }
+  std::shared_ptr<okvis::MultisessionSlam> msSlam(nullptr);
+  if (isMultisession) {
+    LOG(INFO) << "Map loaded for multi-session SLAM: " << (*parameters.multisession).mapPath;
+    msSlam.reset(new okvis::MultisessionSlam(*parameters.multisession, savePath));
+    msSlam->setBlocking(true);
+    msSlam->setMultisessionCallback(std::bind(&okvis::ThreadedSlam::addMultisessionMeasurement, estimator,
+                                              std::placeholders::_1, std::placeholders::_2));
+  }
+  #endif
+
   // Select a proper output name
+  const bool isOutputRpg = false;
   std::string mode = "slam";
   if(!parameters.estimator.do_loop_closures) {
     mode = "vio";
@@ -138,12 +159,21 @@ int main(int argc, char **argv)
   if(parameters.camera.online_calibration.do_extrinsics) {
     mode = mode+"-calib";
   }
-  estimator->setFinalTrajectoryCsvFile(savePath+"/okvis2-" + mode + "-final_trajectory.csv");
-  estimator->setMapCsvFile(savePath+"/okvis2-" + mode + "-final_map.csv");
-
+  if (isMultisession) {
+    estimator->setFinalTrajectoryCsvFile(savePath+"/okvis2-" + mode + "-final-multisession_trajectory.csv", isOutputRpg);
+    estimator->setMapCsvFile(savePath+"/okvis2-" + mode + "-final-multisession_map.csv");
+  }
+  else {
+    estimator->setFinalTrajectoryCsvFile(savePath+"/okvis2-" + mode + "-final_trajectory.csv", isOutputRpg);
+    estimator->setMapCsvFile(savePath+"/okvis2-" + mode + "-final_map.csv");
+  }
   // Setup the trajectory output writer
   std::shared_ptr<okvis::TrajectoryOutput> writer;
-  writer.reset(new okvis::TrajectoryOutput(savePath+"/okvis2-" + mode + "_trajectory.csv", false, parameters.output.display_topview));
+  writer.reset(new okvis::TrajectoryOutput(savePath+"/okvis2-" + mode + "_trajectory.csv", isOutputRpg, parameters.output.display_topview));
+  if (isMultisession) {
+    // The reference frame is the provided map frame.
+    writer->setMultisessionCsvFile(savePath+"/okvis2-" + mode + "-multisession_trajectory.csv");
+  }
 
   if (isSubmapping) {
     // Set callbacks in the estimator
@@ -152,6 +182,11 @@ int main(int argc, char **argv)
                                                     std::shared_ptr<const okvis::MapPointVector> _4){
       writer->processState(_1,_2,_3,_4);
       seInterface->stateUpdateCallback(_1,_2,_3);
+      #if defined(OKVIS_MULTISESSION)
+      if (isMultisession) {
+        msSlam->stateUpdateCallback(_1);
+      }
+      #endif
     });
 
     // Set a callback in the submapping interface
@@ -160,6 +195,13 @@ int main(int argc, char **argv)
                                                 std::placeholders::_1, std::placeholders::_2, std::placeholders::_3,
                                                 std::placeholders::_4, std::placeholders::_5, std::placeholders::_6));
     }
+    #if defined(OKVIS_MULTISESSION)
+    if (isMultisession) {
+      // If multi-session, call the matcher.
+      seInterface->setMultisessionCallback(std::bind(&okvis::MultisessionSlam::addSubmap, msSlam,
+                                                      std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
+    }
+    #endif
   }
   else {
     estimator->setOptimisedGraphCallback([&] (const okvis::State& _1, const okvis::TrackingState& _2,
@@ -279,7 +321,12 @@ int main(int argc, char **argv)
               if(parameters.estimator.do_final_ba) {
                 LOG(INFO) << "final full BA...";
                 estimator->doFinalBa();
-                estimator->setFinalTrajectoryCsvFile(savePath+"/okvis2-" + mode + "-final-ba_trajectory.csv");
+                if (isMultisession) {
+                  estimator->setFinalTrajectoryCsvFile(savePath+"/okvis2-" + mode + "-final-ba-multisession_trajectory.csv", isOutputRpg);
+                }
+                else {
+                  estimator->setFinalTrajectoryCsvFile(savePath+"/okvis2-" + mode + "-final-ba_trajectory.csv", isOutputRpg);
+                }
                 estimator->writeFinalTrajectoryCsv();
 
                 // Wait until the other processor finishes again from the finalBA stateUpdate callback.
@@ -293,6 +340,9 @@ int main(int argc, char **argv)
               LOG(INFO) <<"total processing time OKVIS only " << (okvis::Time::now() - startTime) << " s" << std::endl;
 
               if (isSubmapping) {
+                #if defined(OKVIS_MULTISESSION)
+                  msSlam->stopThreading();
+                #endif
                 seInterface->setFinished();
                 seInterface->printAssociations();
                 if (submapConfig.write_mesh_output) {

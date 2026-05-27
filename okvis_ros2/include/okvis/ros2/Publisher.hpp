@@ -21,6 +21,7 @@
 #define INCLUDE_OKVIS_ROS2_PUBLISHER_HPP_
 
 #include <memory>
+#include <random>
 
 #if __has_include(<cv_bridge/cv_bridge.hpp>) // requires GCC >= 5
 #include <cv_bridge/cv_bridge.hpp>
@@ -176,6 +177,13 @@ class Publisher
                                         bool isMapFrame=false);
 
   /**
+   * @brief Multi-session matched points visualization callback
+   */
+  void publishMultisessionCallback(const okvis::Time& timestamp, const okvis::kinematics::Transformation& T_WprevScur,
+                                   const std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>>& src,
+                                   const std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>>& tgt);
+
+  /**
    * @brief Publish auxiliary state obtained from IMU real-time propagation
    *        note: velocity and angular velocity needs to be expressed in child frame, i.e. "body"
    *        see http://docs.ros.org/en/noetic/api/nav_msgs/html/msg/Odometry.html
@@ -213,6 +221,12 @@ class Publisher
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pubPlannedPath_;
   /// \brief The publisher for the slice.
   rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr pubSlice_;
+  /// \brief The publisher for matched points from the multi-session SLAM.
+  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubMultisessionMatched_;
+  /// \brief The publisher for offline map in the multi-session SLAM.
+  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubMultisessionMap_;
+  /// \brief The tf broadcaster
+  rclcpp::Publisher<tf2_msgs::msg::TFMessage>::SharedPtr tfBroadcaster_;
 
   /// \brief Image publishers.
   std::map<std::string, rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr> pubImages_; ///< Image publisher map.
@@ -241,6 +255,7 @@ class Publisher
   std::map<uint64_t, Eigen::Matrix4f> submapPoses_; ///< Poses of submaps.
   std::atomic_bool skip_uncolored_ = true; ///< Flag if uncolored vertices should be skipped at mesh publishing
 
+  bool isMapPublished_ = false; ///< flag to publish the multi-session map only once.
   /// @}
 };
 

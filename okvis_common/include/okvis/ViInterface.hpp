@@ -185,6 +185,8 @@ struct State {
   AlignedMap<uint64_t, kinematics::Transformation> extrinsics; ///< up-to-date cam-IMU extrinsics T_SCs if online calibration.
   kinematics::Transformation T_GW; ///< The current estimate of the Extrinsics World to GPS
   AlignedVector<Eigen::Vector3d> gpsPoints; ///< The current GPS points.
+  AlignedMap<uint64_t, kinematics::Transformation> multisessionMeasurements; ///< pose measurement from multi-session SLAM.
+  kinematics::Transformation T_WprevWcur; ///< The multi-session extrinsic.
 };
 
 /// @brief Simple enum to denote the tracking quality.

@@ -87,5 +87,17 @@ TEST(okvisTestSuite, PoseError)
                     summary.termination_type != ::ceres::TerminationType::FAILURE,
                     "optimisation failed")
 
+  // print some infos about the optimization
+	std::cout << "initial T_WS : " << T.T() << "\n"
+			<< "measured T_WS : " << T_measured.T() << "\n"
+			<< "optimized T_WS : " << poseParameterBlock->estimate().T() << "\n";
+
+  // make sure it converged
+  OKVIS_ASSERT_TRUE(Exception,
+                    2*(T_measured.q()*poseParameterBlock->estimate().q().inverse()).vec().norm()<1e-2,
+                    "quaternions not close enough")
+  OKVIS_ASSERT_TRUE(Exception,
+                    (T_measured.r()-poseParameterBlock->estimate().r()).norm()<1e-1,
+                    "translation not close enough")
 }
 

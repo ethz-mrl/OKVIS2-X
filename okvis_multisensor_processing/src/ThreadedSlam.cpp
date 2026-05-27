@@ -285,6 +285,11 @@ bool ThreadedSlam::addLidarMeasurement(const okvis::Time &stamp,
     return false;
   }
 
+  // Check if ray contrains inf or nan.
+  if (!rayMeasurement.allFinite()) {
+    return false;
+  }
+
   okvis::LidarMeasurement lidarMeasurement;
   lidarMeasurement.measurement.rayMeasurement = rayMeasurement;
   lidarMeasurement.measurement.intensity = 0;
@@ -412,6 +417,17 @@ bool ThreadedSlam::addSubmapAlignmentConstraints(const SupereightMapType* submap
   submapAlignmentFactorsReceived_.PushNonBlocking(
           AlignmentTerm(submap_A_ptr, submap_B_ptr,frame_A_id,frame_B_id, pointCloud, sensorError));
 
+  return true;
+}
+
+bool ThreadedSlam::addMultisessionMeasurement(const uint64_t& id,
+                                              const kinematics::Transformation& T_WprevScur) {
+  DLOG(INFO) << "A global pose received: " << id << ", " 
+    << T_WprevScur.C() << ", " << T_WprevScur.r();
+  std::pair<uint64_t, kinematics::Transformation> meas;
+  meas.first = id;
+  meas.second = T_WprevScur;
+  multisessionPoseReceived_.PushNonBlocking(meas);
   return true;
 }
 
@@ -760,8 +776,7 @@ bool ThreadedSlam::processFrame() {
       // Motion Compensation of LiDAR Point Cloud
       kinematics::Transformation T_WS_live = estimator_.pose(StateId(multiFrame->id()));
       if(parameters_.lidar) {
-        if(previousSubmap_){
-
+        if(previousSubmap_ && lidarMeasurementDeque_.size() > 0){
           LidarMotionUndistortion motionUndistortion(lastOptimisedState_, T_WS_live, T_SD_,
                                                     lidarMeasurementDeque_, imuMeasurementDeque_);
 
@@ -792,6 +807,8 @@ bool ThreadedSlam::processFrame() {
           estimator_.addSubmapAlignmentConstraints(
                   previousSubmap_, previousSubmapId_, multiFrame->id(),
                   motionUndistortion.deskewedDownsampledPointCloud(), sensorErrors, true, "Tukey");
+          DLOG(INFO) << "[Lidar] Map-to-frame factor added "<< previousSubmapId_ << "-" 
+                    << multiFrame->id() << " with " << sensorErrors.size() << std::endl;
         }
       }
       else {
@@ -810,7 +827,7 @@ bool ThreadedSlam::processFrame() {
           for (size_t ii = 0; ii < liveSigmas.size(); ii++) {
             sigmaMean += liveSigmas[ii];
           }
-          DLOG(INFO) << "Map-to-frame factor added "<< previousSubmapId_ << "-" 
+          DLOG(INFO) << "[Depth] Map-to-frame factor added "<< previousSubmapId_ << "-" 
             << multiFrame->id() << " with " << livePoints.size()
             << " with uncertainty " << sigmaMean / liveSigmas.size() << std::endl;
           // saveAlignedPoints(multiFrame->id(), livePoints,
@@ -898,6 +915,17 @@ bool ThreadedSlam::processFrame() {
       }
     }
     LOG(INFO) << "[ThreadedSlam] Registered new reference submap with ID " << previousSubmapId_;
+  }
+
+  // Add Multi-session pose factor here.
+  while(!shutdown_ && !multisessionPoseReceived_.Empty()) {
+    std::pair<uint64_t, kinematics::Transformation> multisessionPose;
+    multisessionPoseReceived_.PopNonBlocking(&multisessionPose);
+    estimator_.addMultisessionPose(multisessionPose.first, multisessionPose.second,
+                                   (*parameters_.multisession).stdevTranslation,
+                                   (*parameters_.multisession).stdevRotation);
+    // bookkeep T_WcurScur for visualization.
+    globalPoseLog_[multisessionPose.first] = estimator_.T_WprevWcur().inverse() * multisessionPose.second;
   }
 
   // start optimise, publish&visualise, marginalise:
@@ -1000,6 +1028,8 @@ void ThreadedSlam::optimisePublishMarginalise(MultiFramePtr multiFrame,
     }
   }
   state.T_AiW = T_AiW;
+  state.multisessionMeasurements = globalPoseLog_;
+  state.T_WprevWcur = estimator_.T_WprevWcur();
   estimator_.getObservedIds(state.id, state.covisibleFrameIds);
 
   TrackingState trackingState;
@@ -1314,6 +1344,7 @@ void ThreadedSlam::stopThreading() {
   lidarMeasurementsReceived_.Shutdown();
   depthMeasurementsReceived_.Shutdown();
   submapAlignmentFactorsReceived_.Shutdown();
+  multisessionPoseReceived_.Shutdown();
   visualisationImages_.Shutdown();
   visualisationData_.Shutdown();
   publicationQueue_.Shutdown();

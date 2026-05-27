@@ -344,6 +344,14 @@ StateId ViGraph::addStatesInitialise(
   state.T_GW->setLocalParameterizationPtr(&gpsExtrinsicLocalParametrisation_);
   problem_->SetParameterBlockVariable(state.T_GW->parameters());
 
+  // initialize the multi-session extrinsic block.
+  kinematics::Transformation T_WprevWcur0;
+  T_WprevWcur0.setIdentity();
+  state.T_WprevWcur.reset(new ceres::PoseParameterBlock(T_WprevWcur0, id.value(), timestamp));
+  problem_->AddParameterBlock(state.T_WprevWcur->parameters(), 7, &poseManifold_);
+  state.T_WprevWcur->setLocalParameterizationPtr(&poseManifold_);
+  problem_->SetParameterBlockVariable(state.T_WprevWcur->parameters());
+
   // add the priors
   Eigen::Matrix<double, 6, 1> informationDiag = Eigen::Matrix<double, 6, 1>::Ones();
   informationDiag[0] = 1.0e8;
@@ -474,6 +482,10 @@ StateId ViGraph::addStatesPropagate(const Time &timestamp,
 
   // GPS trafo: point back to initial parameter blocj
   state.T_GW = lastState.T_GW;
+
+  // Constant model for the multi-session extrinsic.
+  state.T_WprevWcur = lastState.T_WprevWcur;
+
   state.GpsFactors.clear();
 
   states_[id] = state; // actually add...
@@ -512,6 +524,8 @@ bool ViGraph::addStatesFromOther(StateId stateId, const ViGraph &other)
   // GPS trafo; Trafo stays the same!!
   state.T_GW = otherState.T_GW;
 
+  // Constant model for the multi-session extrinsic.
+  state.T_WprevWcur = otherState.T_WprevWcur;
 
   // handle priors, if any
   if(otherState.posePrior.errorTerm) {
@@ -842,6 +856,16 @@ void ViGraph::unfreezeGpsExtrinsics(){
     problem_->SetParameterBlockVariable(states_.begin()->second.T_GW->parameters());
     gpsFixed_ = false;
     LOG(INFO) << "[GPS] Unfreezing GPS Extrinsics!";
+}
+
+void ViGraph::freezeMultisessionExtrinsics(){
+    problem_->SetParameterBlockConstant(states_.begin()->second.T_WprevWcur->parameters());
+    DLOG(INFO) << "The multi-session extrinsic is set to fixed.";
+}
+
+void ViGraph::unfreezeMultisessionExtrinsics(){
+    problem_->SetParameterBlockVariable(states_.begin()->second.T_WprevWcur->parameters());
+    DLOG(INFO) << "The multi-session extrinsic is set to variable.";
 }
 
 bool ViGraph::setGpsExtrinsics(const kinematics::TransformationCacheless & T_GW){
@@ -1563,6 +1587,67 @@ bool ViGraph::addSubmapAlignmentConstraints(const SupereightMapType* submap_ptr,
   return true;
 }
 
+bool ViGraph::addMultisessionExtrinsicPrior(const uint64_t& id, const kinematics::Transformation& T_WprevWcur) {
+  if ((states_.count(StateId(id)) == 0)) {
+    LOG(WARNING) << "State id is not valid: multi-session pose won't be added to the graph.";
+    return false;
+  }
+
+  multisessionFrameIds_.push_back(StateId(id)); // Bookkeep the id added.
+  State& state = states_.at(StateId(id));
+  
+  // Setup the cost function.
+  // Note that the 1-sigma (standard deviation) of the matching (T_WprevWcur) is 
+  // based on the last row of TABLE I in KISS-Matcher (https://arxiv.org/pdf/2409.15615). 
+  // This hard-coded value was tested in Colosseum (VBR), Ballast water tank (Gazebo and Elios3).
+  ::ceres::CostFunction* costFunction = new okvis::ceres::PoseError(T_WprevWcur, 9e-4 /*0.03m^2*/, 2.74156e-3 /*3deg^2*/);
+  ::ceres::ResidualBlockId rid = problem_->AddResidualBlock(costFunction, nullptr, state.T_WprevWcur->parameters());
+  state.multisessionExtrinsicResIds.push_back(rid);
+
+  return true;
+}
+
+bool ViGraph::updateMultisessionExtrinsicPrior(const kinematics::Transformation& T_WprevWcur) {
+  // First, remove previous residuals if any.
+  for (const auto& resId : states_.begin()->second.multisessionExtrinsicResIds) {
+    problem_->RemoveResidualBlock(resId);
+  }
+
+  // Then, add a new extrinsic prior with smaller uncertainty than before.
+  // This is intended to be called after 1st full BA, thus the 1-sigmas are smaller than the ones in addMultisessionExtrinsicPrior.
+  ::ceres::CostFunction* costFunction = new okvis::ceres::PoseError(T_WprevWcur, 1e-4 /*0.01m^2*/,  3.04618e-4 /*1deg^2*/);
+  ::ceres::ResidualBlockId rid = problem_->AddResidualBlock(costFunction, nullptr, states_.begin()->second.T_WprevWcur->parameters());
+  states_.begin()->second.multisessionExtrinsicResIds.push_back(rid);
+
+  return true;
+}
+
+bool ViGraph::addMultisessionPose(const uint64_t& id, const kinematics::Transformation& T_WprevScur,
+                                  double stdevTranslation, double stdevRotation) {
+  if ((states_.count(StateId(id)) == 0)) {
+    LOG(WARNING) << "State id is not valid: multi-session pose won't be added to the graph.";
+    return false;
+  }
+
+  multisessionFrameIds_.push_back(StateId(id)); // Bookkeep the id added.
+  State& state = states_.at(StateId(id));
+  
+  // Setup the cost function.
+  const double varTranslation = stdevTranslation * stdevTranslation;
+  const double varRotation = stdevRotation * stdevRotation;
+  ::ceres::CostFunction* costFunction = new okvis::ceres::MultisessionPoseError(T_WprevScur, varTranslation, varRotation);
+  ::ceres::ResidualBlockId rid = problem_->AddResidualBlock(costFunction, nullptr, 
+                                                            state.pose->parameters(), state.T_WprevWcur->parameters());
+
+  Eigen::AngleAxisd aa(T_WprevScur.q());
+  Eigen::Vector3d rvecPrint = (180.0/M_PI) * (aa.angle()*aa.axis());
+  DLOG(INFO) << "Multi-session pose (T_WprevScur) added: "  
+    << T_WprevScur.r()(0) << ", " << T_WprevScur.r()(1) << ", " << T_WprevScur.r()(2) << "[m]  "
+    << rvecPrint(0) << ", " << rvecPrint(1) << ", " << rvecPrint(2) << "[deg].";
+
+  return true;
+}
+
 const Eigen::Vector4d &ViGraph::landmark(LandmarkId id) const
 {
   OKVIS_ASSERT_TRUE_DBG(Exception, landmarks_.count(id), "landmark does not exists")
@@ -1662,6 +1747,11 @@ const kinematics::TransformationCacheless & ViGraph::T_GW(StateId id) const
 {
   OKVIS_ASSERT_TRUE(Exception, states_.count(id), "state does not exists")
   return states_.at(id).T_GW->estimate();
+}
+
+const kinematics::TransformationCacheless & ViGraph::T_WprevWcur() const
+{
+  return states_.begin()->second.T_WprevWcur->estimate();
 }
 
 const kinematics::TransformationCacheless &ViGraph::extrinsics(StateId id, uchar camIdx) const
@@ -1970,6 +2060,18 @@ void ViGraph::writeLidarDebugStatisticsCsv(const std::string& csvFilePrefix)
             << ", " << dbgInfo.maxGradNorm << std::endl;    
   }
   csvFile.close();
+}
+
+bool ViGraph::setMultisessionExtrinsic(const kinematics::Transformation& T_WprevWcur) {
+  states_.begin()->second.T_WprevWcur->setEstimate(T_WprevWcur);
+
+  Eigen::AngleAxisd aa(T_WprevWcur.q());
+  Eigen::Vector3d rvecPrint = (180.0/M_PI) * (aa.angle()*aa.axis());
+  LOG(INFO) << "Multi-session extrinsic (T_WprevWcur) initialized: "  
+    << T_WprevWcur.r()(0) << ", " << T_WprevWcur.r()(1) << ", " << T_WprevWcur.r()(2) << "[m]  "
+    << rvecPrint(0) << ", " << rvecPrint(1) << ", " << rvecPrint(2) << "[deg].";
+
+  return true;
 }
 
 

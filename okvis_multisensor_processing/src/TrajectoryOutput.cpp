@@ -45,6 +45,10 @@ void okvis::TrajectoryOutput::setCsvFile(const std::string &filename, bool rpg) 
   createCsvFile(filename, csvFile_, rpg);
 }
 
+void okvis::TrajectoryOutput::setMultisessionCsvFile(const std::string & filename) {
+  createCsvFile(filename, csvMultisessionFile_, rpg_);
+}
+
 void okvis::TrajectoryOutput::setRGBCsvFile(const std::string & filename) {
   createCsvFile(filename, rgbCsvFile_, rpg_);
 }
@@ -54,6 +58,7 @@ void okvis::TrajectoryOutput::processState(
     std::shared_ptr<const AlignedMap<StateId, State>> updatedStates,
     std::shared_ptr<const MapPointVector> landmarks) {
   writeStateToCsv(csvFile_, state, rpg_);
+  writeMultisessionStateToCsv(csvMultisessionFile_, state, rpg_);
 
   if(draw_ && !updatedStates->empty()) {
     std::shared_ptr<GraphStates> statePtr(
@@ -165,6 +170,41 @@ void okvis::TrajectoryOutput::drawTopView(cv::Mat& outImg) {
     // draw non-causal trajectory
     drawPathNoncausal();
 
+    // draw global pose measurement from multi-session SLAM
+    if (state.multisessionMeasurements.size() > 0) {
+      for (const auto& pose : state.multisessionMeasurements) {
+        size_t id_i = pose.first;
+        kinematics::Transformation T_WSi = pose.second;
+
+        Eigen::Vector3d e_x = T_WSi.C().col(0);
+        Eigen::Vector3d e_y = T_WSi.C().col(1);
+        Eigen::Vector3d e_z = T_WSi.C().col(2);
+        cv::Point2d t_WSi(T_WSi.r()(0), T_WSi.r()(1));
+        cv::Point2d img_WSi = convertToImageCoordinates(t_WSi);
+
+        cv::line(
+              _image,
+              img_WSi,
+              convertToImageCoordinates(
+                t_WSi + cv::Point2d(e_x[0], e_x[1]) * _frameScale * 0.5),
+            cv::Scalar(0, 0, 255), 1, cv::LINE_AA);
+        cv::line(
+              _image,
+              img_WSi,
+              convertToImageCoordinates(
+                t_WSi + cv::Point2d(e_y[0], e_y[1]) * _frameScale * 0.5),
+            cv::Scalar(0, 255, 0), 1, cv::LINE_AA);
+        cv::line(
+              _image,
+              img_WSi,
+              convertToImageCoordinates(
+                t_WSi + cv::Point2d(e_z[0], e_z[1]) * _frameScale * 0.5),
+            cv::Scalar(255, 0, 0), 1, cv::LINE_AA);
+        cv::putText(_image, std::to_string(id_i), img_WSi,
+            cv::FONT_HERSHEY_COMPLEX, 0.25, cv::Scalar(255,255,255), 1, cv::LINE_AA);
+      }
+    }
+
     // draw IMU frame axes
     Eigen::Vector3d e_x = C.col(0);
     Eigen::Vector3d e_y = C.col(1);
@@ -230,14 +270,11 @@ void okvis::TrajectoryOutput::drawTopView(cv::Mat& outImg) {
                   cv::FONT_HERSHEY_COMPLEX, 0.3, cv::Scalar(255,0,0), 1, cv::LINE_AA);
     }
 
-    // hack: agent i pose / world frame axes
-    for (const auto &T_AW : state.T_AiW) {
-      _T_AW = T_AW.second;
-    }
-    e_x = _T_AW.inverse().C().col(0);
-    e_y = _T_AW.inverse().C().col(1);
-    e_z = _T_AW.inverse().C().col(2);
-    cv::Point2d r_WA(_T_AW.inverse().r()[0], _T_AW.inverse().r()[1]);
+    // Draw the previous world frame in the current world frame.
+    e_x = state.T_WprevWcur.inverse().C().col(0);
+    e_y = state.T_WprevWcur.inverse().C().col(1);
+    e_z = state.T_WprevWcur.inverse().C().col(2);
+    cv::Point2d r_WA(state.T_WprevWcur.inverse().r()[0], state.T_WprevWcur.inverse().r()[1]);
     cv::line(
       _image,
       convertToImageCoordinates(r_WA),
@@ -374,7 +411,35 @@ bool okvis::TrajectoryOutput::writeStateToCsv(
     return false;
   }
   Eigen::Vector3d p_WS_W = state.T_WS.r();
-  Eigen::Quaterniond q_WS =state. T_WS.q();
+  Eigen::Quaterniond q_WS = state.T_WS.q();
+  if(rpg) {
+    csvFile << std::setprecision(19) << state.timestamp.toSec() << " "
+             << p_WS_W[0] << " " << p_WS_W[1] << " " << p_WS_W[2] << " "
+             << q_WS.x() << " " << q_WS.y() << " " << q_WS.z() << " " << q_WS.w() << std::endl;
+  } else {
+    std::stringstream time;
+    time << state.timestamp.sec << std::setw(9)
+         << std::setfill('0') <<  state.timestamp.nsec;
+    csvFile << time.str() << ", " << std::scientific
+            << std::setprecision(18)
+            << p_WS_W[0] << ", " << p_WS_W[1] << ", " << p_WS_W[2] << ", "
+            << q_WS.x() << ", " << q_WS.y() << ", " << q_WS.z() << ", " << q_WS.w() << ", "
+            << state.v_W[0] << ", " << state.v_W[1] << ", " << state.v_W[2] << ", "
+            << state.b_g[0] << ", " << state.b_g[1] << ", " << state.b_g[2] << ", "
+            << state.b_a[0] << ", " << state.b_a[1] << ", " << state.b_a[2] << ", " << std::endl;
+  }
+  return true;
+}
+
+
+bool okvis::TrajectoryOutput::writeMultisessionStateToCsv(
+  std::fstream& csvFile, const okvis::State& state, const bool rpg) {
+  if (!csvFile.good()) {
+    return false;
+  }
+  Eigen::Vector3d p_WS_W = state.T_WprevWcur.C()*state.T_WS.r() + state.T_WprevWcur.r();
+  Eigen::Quaterniond q_WS = state.T_WprevWcur.q()*state.T_WS.q();
+  Eigen::Vector3d v_WS = state.T_WprevWcur.C()*state.v_W;
   if(rpg) {
     csvFile << std::setprecision(19) << state.timestamp.toSec() << " "
              << p_WS_W[0] << " " << p_WS_W[1] << " " << p_WS_W[2] << " "

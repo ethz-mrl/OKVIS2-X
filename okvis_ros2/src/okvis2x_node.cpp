@@ -46,6 +46,9 @@
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
+#if defined(OKVIS_MULTISESSION)
+  #include <okvis/MultisessionSlam.hpp>
+#endif
 #include <std_srvs/srv/set_bool.hpp>
 
 
@@ -68,6 +71,9 @@ class Okvis2xNode : public rclcpp::Node
   std::unique_ptr<okvis::Publisher> publisher;
   std::unique_ptr<okvis::ThreadedSlam> estimator;
   std::shared_ptr<okvis::SubmappingInterface> seInterface;
+  #if defined(OKVIS_MULTISESSION)
+    std::shared_ptr<okvis::MultisessionSlam> msSlam;
+  #endif
   #ifdef SRL_NAV_USE_REALSENSE
     std::unique_ptr<okvis::Realsense> realsense;
     std::unique_ptr<okvis::RePublisher> rePublisher;
@@ -203,6 +209,8 @@ void Okvis2xNode::init_ros(const std::string & /*executable_path*/) {
   estimator->setBlocking(false);
 
   seInterface = nullptr;
+  bool isMultisession = false;
+  const bool isSubmapping = parameters_.output.enable_submapping;
   #ifdef SRL_NAV_USE_REALSENSE
     // determine RGB/Depth modes
     bool rgb = false;
@@ -275,7 +283,7 @@ void Okvis2xNode::init_ros(const std::string & /*executable_path*/) {
           std::bind(&okvis::RePublisher::addImages, rePublisher.get(), std::placeholders::_1,
                     std::placeholders::_2, std::placeholders::_3));
 
-    if(parameters_.output.enable_submapping){
+    if(isSubmapping){
 
       seInterface.reset(new okvis::SubmappingInterface(map_config_, data_config_,
                                                        submap_config_, parameters_));
@@ -297,7 +305,7 @@ void Okvis2xNode::init_ros(const std::string & /*executable_path*/) {
     }
 
   #else
-    if(parameters_.output.enable_submapping){
+    if(isSubmapping){
       const bool isDepth = parameters_.lidar ? false : true;
       const bool isLidar = !isDepth;
       seInterface.reset(new okvis::SubmappingInterface(map_config_, data_config_,
@@ -308,6 +316,24 @@ void Okvis2xNode::init_ros(const std::string & /*executable_path*/) {
       subscriber.reset(new okvis::Subscriber(node, estimator.get(), publisher.get(), parameters_,
                                               seInterface.get(), isDepth, isLidar,
                                               depth_sync_threshold_, infrared_sync_threshold_));
+      #if defined(OKVIS_MULTISESSION)
+        // Setup the multi-session matcher.
+        isMultisession = (parameters_.multisession ? true : false) && isSubmapping && isLidar;
+        if (parameters_.multisession && (!isSubmapping || !isLidar)) {
+          LOG(WARNING) << "Currently, multi-session with LiDAR submaps is supported. \
+            Please set enable_submapping and lidar in okvis2-config file.";
+        }
+        if (isMultisession) {
+          LOG(INFO) << "Map loaded for multi-session SLAM: " << (*parameters_.multisession).mapPath;
+          msSlam.reset(new okvis::MultisessionSlam(*parameters_.multisession));
+          msSlam->setBlocking(false);
+          msSlam->setMultisessionCallback(std::bind(&okvis::ThreadedSlam::addMultisessionMeasurement, estimator.get(),
+                                                    std::placeholders::_1, std::placeholders::_2));
+          msSlam->setPublishCallback(std::bind(&okvis::Publisher::publishMultisessionCallback, publisher.get(),
+                                                std::placeholders::_1, std::placeholders::_2,
+                                                std::placeholders::_3, std::placeholders::_4));
+        }
+      #endif
     }
     else {
       subscriber.reset(new okvis::Subscriber(node, estimator.get(), publisher.get(), parameters_,
@@ -321,16 +347,21 @@ void Okvis2xNode::init_ros(const std::string & /*executable_path*/) {
   publisher->setOdometryPublishingRate(imu_propagated_state_publishing_rate_);
   publisher->setupImageTopics(parameters_.nCameraSystem);
 
-  if(parameters_.output.enable_submapping){
+  if(isSubmapping){
     estimator->setOptimisedGraphCallback([&] (const okvis::State& _1, const okvis::TrackingState& _2,
                                             std::shared_ptr<const okvis::AlignedMap<okvis::StateId, okvis::State>> _3,
                                             std::shared_ptr<const okvis::MapPointVector> _4){
       publisher->publishEstimatorUpdate(_1,_2,_3,_4);
       seInterface->stateUpdateCallback(_1,_2,_3);
+      #if defined(OKVIS_MULTISESSION)
+        if (isMultisession) {
+          msSlam->stateUpdateCallback(_1);
+        }
+      #endif
     });
 
     seInterface->setOdometryPublishingRate(imu_propagated_state_publishing_rate_);
-      seInterface->setRealtimePublishCallback(std::bind(&okvis::Publisher::publishRealTimePropagation, publisher.get(),
+    seInterface->setRealtimePublishCallback(std::bind(&okvis::Publisher::publishRealTimePropagation, publisher.get(),
                                     std::placeholders::_1, std::placeholders::_2, std::placeholders::_3,
                                     std::placeholders::_4, std::placeholders::_5));
 
@@ -339,11 +370,11 @@ void Okvis2xNode::init_ros(const std::string & /*executable_path*/) {
       {publisher->publishAlignmentPointsAsCallback(timestamp, T_WS, alignPointCloud, isMapFrame);}
     );
 
-      seInterface->setSubmapCallback(std::bind(
-        &okvis::Publisher::publishSubmapsAsCallback, 
-        publisher.get(), 
-        std::placeholders::_1, std::placeholders::_2, std::placeholders::_3)
-      );
+    seInterface->setSubmapCallback(std::bind(
+      &okvis::Publisher::publishSubmapsAsCallback, 
+      publisher.get(), 
+      std::placeholders::_1, std::placeholders::_2, std::placeholders::_3)
+    );
 
     seInterface->setAlignCallback(std::bind(&okvis::ThreadedSlam::addSubmapAlignmentConstraints, estimator.get(),
                                   std::placeholders::_1, std::placeholders::_2, std::placeholders::_3,
@@ -353,6 +384,14 @@ void Okvis2xNode::init_ros(const std::string & /*executable_path*/) {
       const std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>>& alignPointCloud, bool isMapFrame)
       {publisher->publishAlignmentPointsAsCallback(timestamp, T_WS, alignPointCloud, isMapFrame);}
     );
+
+    #if defined(OKVIS_MULTISESSION)
+      if (isMultisession) {
+        // If multi-session, call the matcher.
+        seInterface->setMultisessionCallback(std::bind(&okvis::MultisessionSlam::addSubmap, msSlam.get(),
+                                                        std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
+      }
+    #endif
 
     // Start submapping interface.
     seInterface->start();
@@ -458,6 +497,9 @@ void Okvis2xNode::shutdown() {
     if(seInterface) {
       while(!seInterface->finishedIntegrating()) {
       }
+      #if defined(OKVIS_MULTISESSION)
+        msSlam->stopThreading();
+      #endif
       seInterface->setFinished();
     }
 

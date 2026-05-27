@@ -911,27 +911,28 @@ bool Frontend::dataAssociationAndInitialization(
         // properly match against all loopClosure frame points
         TimerSwitchable matchLoopClosureTimer("2.09 match loop closure");
         int loopClosureMatches = 0;
+        std::set<LandmarkId> usedLmIds;
         switch (distortionType) {
           case okvis::cameras::NCameraSystem::RadialTangential: {
             loopClosureMatches =
                 matchToMap<cameras::PinholeCamera<cameras::RadialTangentialDistortion>>(
-                    estimator, params, framesInOut->id(), &loopClosureLandmarks);
+                    estimator, params, framesInOut->id(), &loopClosureLandmarks, &usedLmIds);
             break;
           }
           case okvis::cameras::NCameraSystem::Equidistant: {
             loopClosureMatches = matchToMap<cameras::PinholeCamera<cameras::EquidistantDistortion>>(
-                estimator, params, framesInOut->id(), &loopClosureLandmarks);
+                estimator, params, framesInOut->id(), &loopClosureLandmarks, &usedLmIds);
             break;
           }
           case okvis::cameras::NCameraSystem::RadialTangential8: {
             loopClosureMatches =
                 matchToMap<cameras::PinholeCamera<cameras::RadialTangentialDistortion8>>(
-                    estimator, params, framesInOut->id(), &loopClosureLandmarks);
+                    estimator, params, framesInOut->id(), &loopClosureLandmarks, &usedLmIds);
             break;
           }
           case okvis::cameras::NCameraSystem::NoDistortion: {
             loopClosureMatches = matchToMap<cameras::EucmCamera>(
-                    estimator, params, framesInOut->id(), &loopClosureLandmarks);
+                    estimator, params, framesInOut->id(), &loopClosureLandmarks, &usedLmIds);
             break;
           }
           default:
@@ -941,6 +942,16 @@ bool Frontend::dataAssociationAndInitialization(
         LOG(INFO) << "LOOP CLOSURE: current frame " << framesInOut->id()
                   << ", matching to keyframe " << oldFrame->id() << ", "
                   << loopClosureMatches << " matches, p=" << p << ".";
+
+        #ifndef NDEBUG
+        cv::Mat curDebugImage = drawLoopclosureLandmarks(*framesInOut, usedLmIds);
+        cv::Mat oldDebugImage = drawLoopclosureLandmarks(*oldFrame, usedLmIds);
+        cv::Mat loopDebugImage;
+        cv::vconcat(curDebugImage, oldDebugImage, loopDebugImage);
+        std::string savePath = std::to_string(framesInOut->id()) + "-" + std::to_string(oldFrame->id()) + ".png";
+        LOG(INFO) << "Save loop-closure debug image: " << savePath;
+        cv::imwrite(savePath, loopDebugImage);
+        #endif
 
         matchLoopClosureTimer.stop();
         // re-decide keyframe:
@@ -1285,7 +1296,8 @@ bool Frontend::doWeNeedANewKeyframe(const Estimator &estimator,
 template <class CAMERA_GEOMETRY>
 int Frontend::matchToMap(Estimator &estimator, const okvis::ViParameters& params,
                          const uint64_t currentFrameId,
-                         const std::set<LandmarkId>* loopClosureLandmarksToUseExclusively) {
+                         const std::set<LandmarkId>* loopClosureLandmarksToUseExclusively,
+                         std::set<LandmarkId>* usedLmIds) {
 
   if (estimator.numFrames() < 2) {
     // just starting, so yes, we need this as a new keyframe
@@ -1682,6 +1694,9 @@ int Frontend::matchToMap(Estimator &estimator, const okvis::ViParameters& params
         if (landmarksToMatch[lmIds[k]].ignore) {
           estimator.setObservationInformation(StateId(currentFrameId), im, k,
                                               Eigen::Matrix2d::Identity()*0.00001);
+        }
+        if (usedLmIds) {
+          usedLmIds->insert(lmIds[k]);
         }
         ctr++;
       }
@@ -2616,6 +2631,41 @@ void Frontend::initialiseBriskFeatureDetectors() {
   for (auto it = featureDetectorMutexes_.begin(); it != featureDetectorMutexes_.end(); ++it) {
     (*it)->unlock();
   }
+}
+
+cv::Mat Frontend::drawLoopclosureLandmarks(const MultiFrame& frame, const std::set<LandmarkId>& lmIds) {
+  std::vector<cv::Mat> vizImages;
+  // Loop over all cameras.
+  for (size_t camIdx = 0; camIdx < frame.numFrames(); camIdx ++) {
+    const cv::Mat& image = frame.image(camIdx);
+    cv::Mat vizImage;
+    cv::cvtColor(image, vizImage, cv::COLOR_GRAY2BGR);
+
+    // Loop over all keypoints.
+    for (size_t k = 0; k < frame.numKeypoints(camIdx); ++k) {
+      uint64_t lmId_k = frame.landmarkId(camIdx, k);
+
+      // Decide whether it is loop-closed landmarks.
+      if (lmIds.find(LandmarkId(lmId_k)) != lmIds.end()) {
+        Eigen::Vector2d kpt_k;
+        frame.getKeypoint(camIdx, k, kpt_k);
+        cv::Point2f cvPt(float(kpt_k(0)), float(kpt_k(1)));
+
+        // Draw Keypoint, landmark id, frame id.
+        cv::circle(vizImage, cvPt, 3, cv::Scalar(0,0,255), cv::FILLED);
+        cv::putText(vizImage, std::to_string(lmId_k),
+          cvPt + cv::Point2f(10,5),
+          cv::FONT_HERSHEY_COMPLEX, 0.5, cv::Scalar(0,0,255), 1, cv::LINE_AA);
+        cv::putText(vizImage, "Frame_id: "+std::to_string(frame.id()), cv::Point2f(0,25),
+          cv::FONT_HERSHEY_COMPLEX, 1.0, cv::Scalar(255,255,0), 1, cv::LINE_AA);
+      }
+    }
+    vizImages.push_back(vizImage);
+  }
+  cv::Mat vizDebugImages;
+  cv::hconcat(vizImages, vizDebugImages);
+
+  return vizDebugImages;
 }
 
 }  // namespace okvis

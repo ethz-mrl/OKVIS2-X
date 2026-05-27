@@ -29,6 +29,8 @@ option (BUILD_SHARED_LIBS
 option (USE_COLIDMAP
         "Whether to build okvis supportin colour and object's id 'for language based OKVIS' or regular one" ON)
 
+option (BUILD_MULTISESSION "Whether to build KISS-Matcher for multi-session SLAM" OFF)
+
 set(OKVIS_CXX_STANDARD 17)
 set(OKVIS_PUBLIC_CXX_FLAGS)
 if(APPLE)
@@ -322,6 +324,44 @@ if(BUILD_APPS)
   target_compile_features(okvis2x_app_synchronous
           PUBLIC cxx_std_${OKVIS_CXX_STANDARD}
   )
+
+  if(BUILD_MULTISESSION)
+    find_package(PCL REQUIRED)
+
+    add_executable(okvis2x_app_multisession_synchronous
+          okvis_apps/src/okvis2x_app_synchronous.cpp
+          )
+    target_compile_definitions(okvis2x_app_multisession_synchronous PUBLIC OKVIS_MULTISESSION)
+    target_link_libraries(okvis2x_app_multisession_synchronous
+          okvis::Util
+          okvis::Kinematics
+          okvis::Time
+          okvis::CV
+          okvis::Common
+          okvis::Ceres
+          okvis::Timing
+          okvis::Frontend
+          okvis::MultisensorProcessing
+          pthread
+          ${Boost_LIBRARIES}
+          ${TORCH_LIBRARIES}
+          ${GeographicLib_LIBRARIES}
+          SRL::Supereight2
+          SRL::Projection
+          kiss_matcher::kiss_matcher_core
+          ${PCL_LIBRARIES}
+    )
+    target_compile_options(okvis2x_app_multisession_synchronous
+      PUBLIC
+        ${OKVIS_PUBLIC_CXX_FLAGS}
+      PRIVATE
+        ${OKVIS_PRIVATE_CXX_FLAGS}
+    )
+
+  target_compile_features(okvis2x_app_multisession_synchronous
+          PUBLIC cxx_std_${OKVIS_CXX_STANDARD}
+  )
+  endif()
 
   if(HAVE_LIBREALSENSE)
     # OKIVS RealSense app
@@ -637,6 +677,9 @@ if(BUILD_ROS2)
   # Subscriber
   add_executable(okvis2x_node_subscriber okvis_ros2/src/okvis2x_node_main.cpp)
   target_link_libraries(okvis2x_node_subscriber ${OKVIS_ROS2_NODE_LIBS})
+  if(BUILD_MULTISESSION)
+    target_compile_definitions(okvis2x_node_subscriber PUBLIC OKVIS_MULTISESSION)
+  endif()
   install(TARGETS okvis2x_node_subscriber DESTINATION lib/${PROJECT_NAME})
 
   add_library(okvis2x_node_component SHARED okvis_ros2/src/okvis2x_node.cpp)

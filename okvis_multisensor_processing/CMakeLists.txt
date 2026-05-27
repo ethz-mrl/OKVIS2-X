@@ -33,6 +33,12 @@ add_library(${LIB_NAME}
   src/TrajectoryOutput.cpp
   src/ViVisualizer.cpp
 )
+if(BUILD_MULTISESSION)
+  target_sources(${LIB_NAME} PRIVATE
+    include/okvis/MultisessionSlam.hpp
+    src/MultisessionSlam.cpp
+  )
+endif()
 target_include_directories(${LIB_NAME}
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -57,6 +63,11 @@ target_link_libraries(${LIB_NAME}
   okvis::Util
   ${PCL_LIBRARIES}
 )
+if(BUILD_MULTISESSION)
+  target_link_libraries(${LIB_NAME}
+    kiss_matcher::kiss_matcher_core
+  )
+endif()
 target_compile_features(${LIB_NAME} PUBLIC cxx_std_${OKVIS_CXX_STANDARD})
 target_compile_options(${LIB_NAME}
   PUBLIC

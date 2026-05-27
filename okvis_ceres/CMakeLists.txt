@@ -27,6 +27,7 @@ add_library(${LIB_NAME}
   include/okvis/ceres/ParameterBlock.hpp
   include/okvis/ceres/ParameterBlockSized.hpp
   include/okvis/ceres/PoseError.hpp
+  include/okvis/ceres/MultisessionPoseError.hpp
   include/okvis/ceres/PoseLocalParameterization.hpp
   include/okvis/ceres/PoseParameterBlock.hpp
   include/okvis/ceres/RelativePoseError.hpp
@@ -48,6 +49,7 @@ add_library(${LIB_NAME}
   src/HomogeneousPointParameterBlock.cpp
   src/ImuError.cpp
   src/PoseError.cpp
+  src/MultisessionPoseError.cpp
   src/PoseLocalParameterization.cpp
   src/PoseParameterBlock.cpp
   src/RelativePoseError.cpp

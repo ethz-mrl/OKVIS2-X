@@ -35,6 +35,12 @@ lidar:
     0.0, 0.0, 0.0, 1.0]
   elevation_resolution_angle: 0.7
   azimuth_resolution_angle: 0.18
+# multisession:
+#   map: /storage/group/srl/slamAndMapping/VBR/Colosseum/vbr_slam/colosseo/colosseo_train0/se2-postmap/res25/mesh_883_vertex_colors.pcd
+#   stdev_translation: 0.06 # [m]
+#   stdev_rotation: 0.06 # [rad]
+#   global_matcher_resolution: 0.5 # voxel downsampling resolution in KISS-Matcher [m]
+#   local_matcher_resolution: 0.5 # voxel downsampling resolution in ICP [m]
 camera_parameters:
   timestamp_tolerance: 0.005
   sync_cameras: [0, 1]

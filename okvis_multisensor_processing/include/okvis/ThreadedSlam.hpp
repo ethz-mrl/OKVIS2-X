@@ -168,6 +168,15 @@ class ThreadedSlam : public ViInterface {
                                        std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>>& pointCloud,
                                        std::vector<float> sensorError);
 
+    /**
+     * \brief Add the global pose from multisession thread.
+     * @param id The frame id for the submap.
+     * @param T_WprevScur The multisession pose measurement T_{Wprevious}{Scurrent}
+     */
+    /// \brief Add the global pose from multisession thread.
+    bool addMultisessionMeasurement(const uint64_t& id,
+                                    const kinematics::Transformation& T_WprevScur);
+
   /// \}
   /// \name Setters
   /// \{
@@ -321,6 +330,10 @@ private:
   /// The queue containing the actual matching display images
   threadsafe::Queue<std::vector<cv::Mat>> visualisationImages_;
 
+  /// The queue for the global pose measurement from multi-session.
+  threadsafe::Queue<std::pair<uint64_t, kinematics::Transformation>,
+    Eigen::aligned_allocator<std::pair<uint64_t, kinematics::Transformation>>> multisessionPoseReceived_;
+
   ViVisualizer visualizer_; ///< The matching visualiser.
 
   /// @}
@@ -407,6 +420,8 @@ private:
   void saveAlignedPoints(size_t id,
     std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>> points,
     std::string type);
+
+  AlignedMap<uint64_t, kinematics::Transformation> globalPoseLog_; ///< Multi-session global pose measurement for debuggig.
 };
 
 }  // namespace okvis
