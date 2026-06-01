@@ -53,9 +53,9 @@ void Publisher::setupNode(std::shared_ptr<rclcpp::Node> node)
   pubTransform_ =         node_->create_publisher<geometry_msgs::msg::TransformStamped>("okvis_transform", default_qos_);
   const int qosDepth = node_->declare_parameter<int>("qos_depth", 256);
   auto submap_qos = rclcpp::QoS(rclcpp::KeepLast(qosDepth));
-  submap_qos.reliable().transient_local();
+  submap_qos.reliable();
   auto pose_graph_qos = rclcpp::QoS(rclcpp::KeepLast(1));
-  pose_graph_qos.reliable().transient_local();
+  pose_graph_qos.reliable();
   pubMesh_ =              node_->create_publisher<visualization_msgs::msg::Marker>("okvis_mesh", default_qos_);
   pubSubmapVisualMesh_ =  node_->create_publisher<okvis_msgs::msg::SubmapVisualMesh>("submap_visual_mesh", submap_qos);
   pubSubmapObjectTable_ = node_->create_publisher<okvis_msgs::msg::SubmapObjectTable>("submap_object_table", submap_qos);

@@ -73,22 +73,22 @@ class SubmapMeshRepublisher : public rclcpp::Node
 
     auto outputQos = rclcpp::QoS(rclcpp::KeepLast(qosDepth));
     outputQos.reliable();
-    auto durableSubmapQos = rclcpp::QoS(rclcpp::KeepLast(qosDepth));
-    durableSubmapQos.reliable().transient_local();
-    auto durablePoseGraphQos = rclcpp::QoS(rclcpp::KeepLast(1));
-    durablePoseGraphQos.reliable().transient_local();
+    auto submapQos = rclcpp::QoS(rclcpp::KeepLast(qosDepth));
+    submapQos.reliable();
+    auto poseGraphQos = rclcpp::QoS(rclcpp::KeepLast(1));
+    poseGraphQos.reliable();
     publisher_ = create_publisher<visualization_msgs::msg::MarkerArray>(outputTopic, outputQos);
     visualMeshSubscription_ = create_subscription<okvis_msgs::msg::SubmapVisualMesh>(
-        visualMeshTopic, durableSubmapQos,
+        visualMeshTopic, submapQos,
         std::bind(&SubmapMeshRepublisher::visualMeshCallback, this, std::placeholders::_1));
     objectTableSubscription_ = create_subscription<okvis_msgs::msg::SubmapObjectTable>(
-        objectTableTopic, durableSubmapQos,
+        objectTableTopic, submapQos,
         std::bind(&SubmapMeshRepublisher::objectTableCallback, this, std::placeholders::_1));
     languageQuerySubscription_ = create_subscription<okvis_msgs::msg::LanguageQuery>(
         languageQueryTopic, outputQos,
         std::bind(&SubmapMeshRepublisher::languageQueryCallback, this, std::placeholders::_1));
     poseGraphSubscription_ = create_subscription<nav_msgs::msg::Path>(
-        poseGraphTopic, durablePoseGraphQos,
+        poseGraphTopic, poseGraphQos,
         std::bind(&SubmapMeshRepublisher::poseGraphCallback, this, std::placeholders::_1));
     republishService_ = create_service<std_srvs::srv::SetBool>(
         republishService,
