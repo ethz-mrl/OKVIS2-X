@@ -1490,6 +1490,27 @@ void ViGraph::getLandmarkHessian(LandmarkId lmId, Eigen::Matrix3d& H) {
 //          delete[] jacobiansMinimal;
   }
 }
+bool ViGraph::removeSubmapAlignmentConstraintsUntil(const StateId& frozenId) {
+  OKVIS_ASSERT_TRUE_DBG(Exception, states_.count(frozenId), "State ID not found when removing Submap Alignment Constraints")
+  bool first = true;
+  for(auto iter = states_.find(frozenId); ; --iter) {
+    if(iter->second.pose->fixed()) {
+      break;
+    }
+
+    // Remove Constraints
+    for(auto rid : iter->second.mapResIds){
+      problem_->RemoveResidualBlock(rid);
+    }
+    iter->second.mapResIds.clear();
+    iter->second.submapLinks.clear();
+
+    if(iter==states_.begin()) {
+      break;
+    }
+  }
+  return true;
+}
 
 bool ViGraph::addSubmapAlignmentConstraints(const SupereightMapType* submap_ptr,
                                             const uint64_t &frame_A_id, const uint64_t frame_B_id,
@@ -1541,8 +1562,7 @@ bool ViGraph::addSubmapAlignmentConstraints(const SupereightMapType* submap_ptr,
     else {
       LOG(ERROR) << "Only Cauchy or Tukey robust functions are supported in the submap alignment.";
     }
-    state_A.mapResIds.push_back(rid);
-    state_A.submapReferenceLinks.push_back(newSubmapAlignmentFactor);
+    // Alignment Factors are book-kept with the more recent state for later removal based on frozen states
     state_B.mapResIds.push_back(rid);
     state_B.submapLinks.push_back(newSubmapAlignmentFactor);
 

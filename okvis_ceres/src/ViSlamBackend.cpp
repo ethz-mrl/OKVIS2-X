@@ -704,6 +704,8 @@ bool ViSlamBackend::applyStrategy(size_t numKeyframes,
           // freezing of poses
           lastFreeze_ = freezeId;
           if(realtimeGraph_.states_.find(freezeId) != realtimeGraph_.states_.begin()) {
+            // Also Remove LiDAR Residuals, if applicable
+            realtimeGraph_.removeSubmapAlignmentConstraintsUntil(freezeId);
             realtimeGraph_.freezePosesUntil(freezeId);
           }
           // freezing of speed/bias

@@ -596,6 +596,11 @@ class ViGraph
                                      const uint64_t& frame_A_id, const uint64_t frame_B_id,
                                      std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>>& pointCloud,
                                      std::vector<float> sensorError, bool isLidar = false, const std::string robustFunction = "Tukey");
+  
+  // \brief             Remove Submap Alignment Factors up to a certain State Id
+  /// @param frozenId   ID of first frozen State; delete factors up to this state
+  /// \return Returns true normally
+  bool removeSubmapAlignmentConstraintsUntil(const StateId& frozenId);
 
   /**
    * \brief Add the multi-session pose prior.
