@@ -1,10 +1,10 @@
 /**
- * OKVIS2-X - Open Keyframe-based Visual-Inertial SLAM Configurable with Dense 
+ * OKVIS2-X - Open Keyframe-based Visual-Inertial SLAM Configurable with Dense
  * Depth or LiDAR, and GNSS
  *
  * Copyright (c) 2015, Autonomous Systems Lab / ETH Zurich
  * Copyright (c) 2020, Smart Robotics Lab / Imperial College London
- * Copyright (c) 2025, Mobile Robotics Lab / Technical University of Munich 
+ * Copyright (c) 2025, Mobile Robotics Lab / Technical University of Munich
  * and ETH Zurich
  *
  * SPDX-License-Identifier: BSD-3-Clause, see LICENESE file for details
@@ -28,7 +28,6 @@
 #include <okvis/ceres/SubmapIcpError.hpp>
 #include <okvis/ceres/SpeedAndBiasParameterBlock.hpp>
 
-
 #include <okvis/mapTypedefs.hpp>
 
 #include <okvis/config_mapping.hpp>
@@ -45,31 +44,36 @@
 // Get the absolute path of the current source file
 boost::filesystem::path source_file(__FILE__);
 // Get the project directory by navigating up
-boost::filesystem::path project_dir = source_file.parent_path().parent_path().parent_path(); 
+boost::filesystem::path project_dir = source_file.parent_path().parent_path().parent_path();
 boost::filesystem::path config_path = project_dir / "config/unit_test/se2-icp.yaml";
 
-void save_point_cloud(std::vector<Eigen::Vector3d, Eigen::aligned_allocator<Eigen::Vector3d>>& pointCloud,
-                      std::string filename, const Eigen::Matrix4f & T_WS){
-  se::Image<Eigen::Vector3f> pc(pointCloud.size(),1);
-  for(size_t i = 0; i < pointCloud.size(); i++){
+void save_point_cloud(std::vector<Eigen::Vector3d, Eigen::aligned_allocator<Eigen::Vector3d>> &pointCloud,
+                      std::string filename, const Eigen::Matrix4f &T_WS)
+{
+  se::Image<Eigen::Vector3f> pc(pointCloud.size(), 1);
+  for (size_t i = 0; i < pointCloud.size(); i++)
+  {
     pc[i] = pointCloud.at(i).cast<float>();
   }
 
   int test = save_point_cloud_vtk(pc, filename, Eigen::Isometry3f(T_WS));
 
-  if(test == 0) LOG(INFO) << "Correctly saved pointcloud in file " + filename;
-  else LOG(INFO) << "Incorrectly saved pointcloud";
+  if (test == 0)
+    LOG(INFO) << "Correctly saved pointcloud in file " + filename;
+  else
+    LOG(INFO) << "Incorrectly saved pointcloud";
 }
 
-void downsamplePointCloud(const std::vector<Eigen::Vector3d, Eigen::aligned_allocator<Eigen::Vector3d>>& originalPointCloud,
-                          std::vector<Eigen::Vector3d, Eigen::aligned_allocator<Eigen::Vector3d>>& downsampledPointCloud,
+void downsamplePointCloud(const std::vector<Eigen::Vector3d, Eigen::aligned_allocator<Eigen::Vector3d>> &originalPointCloud,
+                          std::vector<Eigen::Vector3d, Eigen::aligned_allocator<Eigen::Vector3d>> &downsampledPointCloud,
                           size_t num_of_points)
 {
   std::sample(originalPointCloud.begin(), originalPointCloud.end(), std::back_inserter(downsampledPointCloud), num_of_points,
               std::mt19937{std::random_device{}()});
 }
 
-TEST(okvisTestSuite, SubmapAlignmentJacobian){
+TEST(okvisTestSuite, SubmapAlignmentJacobian)
+{
   /**
    * Create plane wall example
    */
@@ -95,18 +99,20 @@ TEST(okvisTestSuite, SubmapAlignmentJacobian){
   double azimuth_angle = azimuth_min;
   double x, y, z;
   x = d;
-  for(size_t i = 0; i < num_points_elevation; i++){
-    z = d*tan(elevation_angle * deg_to_rad);
-    for(size_t j = 0; j < num_points_azimuth; j++){
-      y = d*tan(azimuth_angle * deg_to_rad);
+  for (size_t i = 0; i < num_points_elevation; i++)
+  {
+    z = d * tan(elevation_angle * deg_to_rad);
+    for (size_t j = 0; j < num_points_azimuth; j++)
+    {
+      y = d * tan(azimuth_angle * deg_to_rad);
       // save point
-      pointCloud_a.push_back(Eigen::Vector3d(x,y,z));
+      pointCloud_a.push_back(Eigen::Vector3d(x, y, z));
       // increase azimuth angle
-      azimuth_angle+=azimuth_res;
+      azimuth_angle += azimuth_res;
     }
     azimuth_angle = azimuth_min;
-    //increase elevation angle
-    elevation_angle+=elevation_res;
+    // increase elevation angle
+    elevation_angle += elevation_res;
   }
   std::cout << "Created " << pointCloud_a.size() << " points" << std::endl;
 
@@ -138,21 +144,22 @@ TEST(okvisTestSuite, SubmapAlignmentJacobian){
 
   auto measurementIter = pointCloud_a.begin();
   int frame = 0;
-  std::vector<std::pair<Eigen::Isometry3f, Eigen::Vector3f>,
-                        Eigen::aligned_allocator<std::pair<Eigen::Isometry3f, Eigen::Vector3f>>> ray_measurements;
-  for(; measurementIter!=pointCloud_a.end(); measurementIter++) {
-    ray_measurements.emplace_back(Eigen::Isometry3f(T_WS), (*measurementIter).cast<float>());
+  std::vector<se::RayMeasurement<se::Lidar>,
+              Eigen::aligned_allocator<se::RayMeasurement<se::Lidar>>>
+      ray_measurements;
+  for (; measurementIter != pointCloud_a.end(); measurementIter++)
+  {
+    ray_measurements.push_back(se::RayMeasurement<se::Lidar>{&sensor, Eigen::Isometry3f(T_WS), (*measurementIter).cast<float>()});
   }
 
-  integrator.integrateRayBatch<se::Lidar>(frame, ray_measurements, sensor);
+  integrator.integrateRayBatch<se::Lidar>(frame, ray_measurements);
   std::cout << "Finished Integration. Saving submap (mesh & slice)" << std::endl;
 
-
   // Save mesh and slice for testing purposes
-  //map.saveMesh("testMesh.ply");
-  //map.saveMeshVoxel("testMeshVoxel.ply");
-  //map.saveStructure("testStructure.ply");
-  //map.saveFieldSlices("testSliceX.vtk", "testSliceY.vtk", "testSliceZ.vtk", Eigen::Vector3f(0.,0.,0.));
+  // map.saveMesh("testMesh.ply");
+  // map.saveMeshVoxel("testMeshVoxel.ply");
+  // map.saveStructure("testStructure.ply");
+  // map.saveFieldSlices("testSliceX.vtk", "testSliceY.vtk", "testSliceZ.vtk", Eigen::Vector3f(0.,0.,0.));
 
   /**
    * Check Jacobians in a linear region
@@ -162,8 +169,8 @@ TEST(okvisTestSuite, SubmapAlignmentJacobian){
   okvis::kinematics::Transformation T_WS_a, T_WS_b;
   T_WS_a.setIdentity();
   T_WS_b.setIdentity();
-  okvis::ceres::PoseParameterBlock poseParameterBlock_jac0(T_WS_a,0,okvis::Time(0));
-  okvis::ceres::PoseParameterBlock poseParameterBlock_jac1(T_WS_b,0,okvis::Time(0));
+  okvis::ceres::PoseParameterBlock poseParameterBlock_jac0(T_WS_a, 0, okvis::Time(0));
+  okvis::ceres::PoseParameterBlock poseParameterBlock_jac1(T_WS_b, 0, okvis::Time(0));
 
   // Set up parameter blocks and compute analytic jacobians
   double *parameters[2];
@@ -177,9 +184,7 @@ TEST(okvisTestSuite, SubmapAlignmentJacobian){
   Eigen::Matrix<double, 1, 1> residual;
 
   ::ceres::CostFunction *cost_function = new okvis::ceres::SubmapIcpError(map, p_b, sigma_measurement);
-  static_cast<okvis::ceres::SubmapIcpError *>(cost_function)->EvaluateWithMinimalJacobians(parameters,
-                                                                                           residual.data(),
-                                                                                           jacobians, NULL);
+  static_cast<okvis::ceres::SubmapIcpError *>(cost_function)->EvaluateWithMinimalJacobians(parameters, residual.data(), jacobians, NULL);
 
   // Numerical Jacobian w.r.t. T_WS_a
   double dx = 0.015; // Do not choose too fine for given map resolution
@@ -191,7 +196,8 @@ TEST(okvisTestSuite, SubmapAlignmentJacobian){
 
   // w.r.t. pose {A}
   Eigen::Matrix<double, 1, 6> J0_numDiff;
-  for (size_t i = 0; i < 6; ++i) {
+  for (size_t i = 0; i < 6; ++i)
+  {
     Eigen::Matrix<double, 6, 1> dp_0;
     Eigen::Matrix<double, 1, 1> residual_p;
     Eigen::Matrix<double, 1, 1> residual_m;
@@ -200,16 +206,14 @@ TEST(okvisTestSuite, SubmapAlignmentJacobian){
     okvis::ceres::PoseManifold::plus(parameters[0], dp_0.data(), parameters[0]);
     static_cast<okvis::ceres::SubmapIcpError *>(cost_function)->Evaluate(parameters, residual_p.data(), tmp_jacobians);
     poseParameterBlock_jac0.setEstimate(T_WS_a);
-    parameters[0] = poseParameterBlock_jac0.parameters();// reset
+    parameters[0] = poseParameterBlock_jac0.parameters(); // reset
     dp_0[i] = -dx;
     okvis::ceres::PoseManifold::plus(parameters[0], dp_0.data(), parameters[0]);
     static_cast<okvis::ceres::SubmapIcpError *>(cost_function)->Evaluate(parameters, residual_m.data(), tmp_jacobians);
     poseParameterBlock_jac0.setEstimate(T_WS_a);
     parameters[0] = poseParameterBlock_jac0.parameters(); // reset
 
-
     J0_numDiff.col(i) = (residual_p - residual_m) / (2. * dx);
-
   }
 
   // Use lift Jacobian for non-minimal Jacobian
@@ -219,17 +223,19 @@ TEST(okvisTestSuite, SubmapAlignmentJacobian){
   J0_numDiff_lift = J0_numDiff * liftJac0;
 
   EXPECT_LT((J0_numDiff_lift - J0).norm(), 0.1)
-                << "J0: Jacobian Evaluation leads error  " << (J0_numDiff_lift - J0).norm() << " > 0.1"
-                << std::endl;
+      << "J0: Jacobian Evaluation leads error  " << (J0_numDiff_lift - J0).norm() << " > 0.1"
+      << std::endl;
 
-
-  std::cout << "J0: Analytical Jacobian evaluates to: \n" << J0 << std::endl;
-  std::cout << "J0: Numerical Jacobian evaluates to: \n" << J0_numDiff_lift << std::endl;
+  std::cout << "J0: Analytical Jacobian evaluates to: \n"
+            << J0 << std::endl;
+  std::cout << "J0: Numerical Jacobian evaluates to: \n"
+            << J0_numDiff_lift << std::endl;
   // std::cout << "J0: J0_numDiff: \n" << J0_numDiff << std::endl;
 
   // Check Jacobian w.r.t. T_WS_b
   Eigen::Matrix<double, 1, 6> J1_numDiff;
-  for (size_t i = 0; i < 6; ++i) {
+  for (size_t i = 0; i < 6; ++i)
+  {
     Eigen::Matrix<double, 6, 1> dp_1;
     Eigen::Matrix<double, 1, 1> residual_p;
     Eigen::Matrix<double, 1, 1> residual_m;
@@ -238,16 +244,14 @@ TEST(okvisTestSuite, SubmapAlignmentJacobian){
     okvis::ceres::PoseManifold::plus(parameters[1], dp_1.data(), parameters[1]);
     static_cast<okvis::ceres::SubmapIcpError *>(cost_function)->Evaluate(parameters, residual_p.data(), tmp_jacobians);
     poseParameterBlock_jac1.setEstimate(T_WS_b);
-    parameters[1] = poseParameterBlock_jac1.parameters();// reset
+    parameters[1] = poseParameterBlock_jac1.parameters(); // reset
     dp_1[i] = -dx;
     okvis::ceres::PoseManifold::plus(parameters[1], dp_1.data(), parameters[1]);
     static_cast<okvis::ceres::SubmapIcpError *>(cost_function)->Evaluate(parameters, residual_m.data(), tmp_jacobians);
     poseParameterBlock_jac1.setEstimate(T_WS_b);
     parameters[1] = poseParameterBlock_jac1.parameters(); // reset
 
-
     J1_numDiff.col(i) = (residual_p - residual_m) / (2. * dx);
-
   }
 
   // Use lift Jacobian for non-minimal Jacobian
@@ -257,17 +261,20 @@ TEST(okvisTestSuite, SubmapAlignmentJacobian){
   J1_numDiff_lift = J1_numDiff * liftJac1;
 
   EXPECT_LT((J1_numDiff_lift - J1).norm(), 0.1)
-                << "J1: Jacobian Evaluation leads error  " << (J1_numDiff_lift - J1).norm() << " > 0.1"
-                << std::endl;
+      << "J1: Jacobian Evaluation leads error  " << (J1_numDiff_lift - J1).norm() << " > 0.1"
+      << std::endl;
 
-  std::cout << "J1: Jacobian evaluates to: \n" << J1 << std::endl;
-  std::cout << "J1: Numerical Jacobian evaluates to: \n" << J1_numDiff_lift << std::endl;
+  std::cout << "J1: Jacobian evaluates to: \n"
+            << J1 << std::endl;
+  std::cout << "J1: Numerical Jacobian evaluates to: \n"
+            << J1_numDiff_lift << std::endl;
 }
 
-TEST(okvisTestSuite, SubmapAlignmentOptimisation){
+TEST(okvisTestSuite, SubmapAlignmentOptimisation)
+{
   /**
-    * Create room corner example
-    */
+   * Create room corner example
+   */
   const double angular_resolution = 0.25;
   const double deg_to_rad = M_PI / 180.;
   const double d = 5.0;
@@ -282,56 +289,61 @@ TEST(okvisTestSuite, SubmapAlignmentOptimisation){
 
   // Wall looking frontward (fw: x)
   x = d;
-  for(size_t i = 0; i < num_points; i++){
-    z = d*tan(elevation_angle * deg_to_rad);
-    for(size_t j = 0; j < num_points; j++){
-      y = d*tan(azimuth_angle * deg_to_rad);
+  for (size_t i = 0; i < num_points; i++)
+  {
+    z = d * tan(elevation_angle * deg_to_rad);
+    for (size_t j = 0; j < num_points; j++)
+    {
+      y = d * tan(azimuth_angle * deg_to_rad);
       // save point
-      pointCloud_a.push_back(Eigen::Vector3d(x,y,z));
+      pointCloud_a.push_back(Eigen::Vector3d(x, y, z));
       // increase azimuth angle
-      azimuth_angle+=angular_resolution;
+      azimuth_angle += angular_resolution;
     }
     azimuth_angle = -45.;
-    //increase elevation angle
-    elevation_angle+=angular_resolution;
+    // increase elevation angle
+    elevation_angle += angular_resolution;
   }
 
   // Wall looking left (left: y)
   elevation_angle = -45.0;
   azimuth_angle = -45.0;
   y = d;
-  for(size_t i = 0; i < num_points; i++){
-    z = d*tan(elevation_angle * deg_to_rad);
-    for(size_t j = 0; j < num_points; j++){
-      x = d*tan(azimuth_angle * deg_to_rad);
+  for (size_t i = 0; i < num_points; i++)
+  {
+    z = d * tan(elevation_angle * deg_to_rad);
+    for (size_t j = 0; j < num_points; j++)
+    {
+      x = d * tan(azimuth_angle * deg_to_rad);
       // save point
-      pointCloud_a.push_back(Eigen::Vector3d(x,y,z));
+      pointCloud_a.push_back(Eigen::Vector3d(x, y, z));
       // increase azimuth angle
-      azimuth_angle+=angular_resolution;
+      azimuth_angle += angular_resolution;
     }
     azimuth_angle = -45.;
-    //increase elevation angle
-    elevation_angle+=angular_resolution;
+    // increase elevation angle
+    elevation_angle += angular_resolution;
   }
 
   // Wall looking down (down: -z)
   elevation_angle = -45.0;
   azimuth_angle = -45.0;
   z = -d;
-  for(size_t i = 0; i < num_points; i++){
-    y = d*tan(elevation_angle * deg_to_rad);
-    for(size_t j = 0; j < num_points; j++){
-      x = d*tan(azimuth_angle * deg_to_rad);
+  for (size_t i = 0; i < num_points; i++)
+  {
+    y = d * tan(elevation_angle * deg_to_rad);
+    for (size_t j = 0; j < num_points; j++)
+    {
+      x = d * tan(azimuth_angle * deg_to_rad);
       // save point
-      pointCloud_a.push_back(Eigen::Vector3d(x,y,z));
+      pointCloud_a.push_back(Eigen::Vector3d(x, y, z));
       // increase azimuth angle
-      azimuth_angle+=angular_resolution;
+      azimuth_angle += angular_resolution;
     }
     azimuth_angle = -45.;
-    //increase elevation angle
-    elevation_angle+=angular_resolution;
+    // increase elevation angle
+    elevation_angle += angular_resolution;
   }
-
 
   // Save Point Cloud
   save_point_cloud(pointCloud_a, "cloud_a.vtk", Eigen::Matrix4f::Identity());
@@ -342,7 +354,8 @@ TEST(okvisTestSuite, SubmapAlignmentOptimisation){
   T_Sa_Sb.setRandom(5.0, deg_to_rad * 10.0);
   // Transform Point Cloud
   std::vector<Eigen::Vector3d, Eigen::aligned_allocator<Eigen::Vector3d>> pointCloud_b(pointCloud_a.size());
-  for(size_t i = 0; i < pointCloud_a.size(); i++){
+  for (size_t i = 0; i < pointCloud_a.size(); i++)
+  {
     pointCloud_b.at(i) = (T_Sa_Sb.inverse().T() * pointCloud_a.at(i).homogeneous()).head<3>();
   }
   std::cout << "Transformed point cloud has size:  " << pointCloud_b.size() << " points" << std::endl;
@@ -353,7 +366,6 @@ TEST(okvisTestSuite, SubmapAlignmentOptimisation){
    * Create reference submap in frame {A}
    * Scenario: Corner of a room
    */
-
 
   // ========= Map INITIALIZATION  =========
   okvis::SupereightMapType::Config mapConfig;
@@ -376,37 +388,38 @@ TEST(okvisTestSuite, SubmapAlignmentOptimisation){
 
   auto measurementIter = pointCloud_a.begin();
   int frame = 0;
-  std::vector<std::pair<Eigen::Isometry3f, Eigen::Vector3f>,
-                        Eigen::aligned_allocator<std::pair<Eigen::Isometry3f, Eigen::Vector3f>>> ray_measurements;
-  for(; measurementIter!=pointCloud_a.end(); measurementIter++) {
-    ray_measurements.emplace_back(Eigen::Isometry3f(T_WS), (*measurementIter).cast<float>());
+  std::vector<se::RayMeasurement<se::Lidar>,
+              Eigen::aligned_allocator<se::RayMeasurement<se::Lidar>>>
+      ray_measurements;
+  for (; measurementIter != pointCloud_a.end(); measurementIter++)
+  {
+    ray_measurements.push_back(se::RayMeasurement<se::Lidar>{&sensor, Eigen::Isometry3f(T_WS), (*measurementIter).cast<float>()});
   }
 
-  integrator.integrateRayBatch(frame, ray_measurements, sensor);  
+  integrator.integrateRayBatch(frame, ray_measurements);
 
   std::cout << "Finished Integration. Saving submap (mesh & slice)" << std::endl;
   // Save mesh and slice for testing purposes
-//  map.saveMesh("testMesh.ply");
-//  map.saveMeshVoxel("testMeshVoxel.ply");
-//  map.saveStructure("testStructure.ply");
-//  map.saveFieldSlices("testSliceX.vtk", "testSliceY.vtk", "testSliceZ.vtk", Eigen::Vector3f(0.,0.,0.));
-//  map.saveFieldGradSlices("gradSliceX.vtk", "gradSliceY.vtk", "gradSliceZ.vtk", Eigen::Vector3f(0.,0.,0.));
-
+  //  map.saveMesh("testMesh.ply");
+  //  map.saveMeshVoxel("testMeshVoxel.ply");
+  //  map.saveStructure("testStructure.ply");
+  //  map.saveFieldSlices("testSliceX.vtk", "testSliceY.vtk", "testSliceZ.vtk", Eigen::Vector3f(0.,0.,0.));
+  //  map.saveFieldGradSlices("gradSliceX.vtk", "gradSliceY.vtk", "gradSliceZ.vtk", Eigen::Vector3f(0.,0.,0.));
 
   /**
    * Set up Ceres Problem
    */
   ::ceres::Problem::Options problemOptions;
   problemOptions.manifold_ownership =
-          ::ceres::Ownership::DO_NOT_TAKE_OWNERSHIP;
+      ::ceres::Ownership::DO_NOT_TAKE_OWNERSHIP;
   problemOptions.loss_function_ownership =
-          ::ceres::Ownership::DO_NOT_TAKE_OWNERSHIP;
+      ::ceres::Ownership::DO_NOT_TAKE_OWNERSHIP;
   problemOptions.cost_function_ownership =
-          ::ceres::Ownership::DO_NOT_TAKE_OWNERSHIP;
+      ::ceres::Ownership::DO_NOT_TAKE_OWNERSHIP;
   ::ceres::Problem problem(problemOptions);
   ::ceres::Solver::Options options;
   options.minimizer_progress_to_stdout = false;
-  ::FLAGS_stderrthreshold=google::WARNING; // enable console warnings (Jacobian verification)
+  ::FLAGS_stderrthreshold = google::WARNING; // enable console warnings (Jacobian verification)
   ::ceres::Solver::Summary summary;
   /**
    * Set up reference frame {A} of the submap
@@ -417,12 +430,12 @@ TEST(okvisTestSuite, SubmapAlignmentOptimisation){
   // T_WS_a
   okvis::kinematics::Transformation T_WS_a;
   T_WS_a.setIdentity(); // Ground Truth
-  okvis::ceres::PoseParameterBlock poseParameterBlock_a(T_WS_a,0,okvis::Time(0));
+  okvis::ceres::PoseParameterBlock poseParameterBlock_a(T_WS_a, 0, okvis::Time(0));
   problem.AddParameterBlock(poseParameterBlock_a.parameters(), okvis::ceres::PoseParameterBlock::Dimension, &pose6dParameterisation);
   // T_WS_b & T_Sa_Sb
   okvis::kinematics::Transformation T_WS_b;
   T_WS_b = T_WS_a * T_Sa_Sb;
-  okvis::ceres::PoseParameterBlock poseParameterBlock_b(T_WS_b,0,okvis::Time(0));
+  okvis::ceres::PoseParameterBlock poseParameterBlock_b(T_WS_b, 0, okvis::Time(0));
   problem.AddParameterBlock(poseParameterBlock_b.parameters(), okvis::ceres::PoseParameterBlock::Dimension, &pose6dParameterisation);
   // Creat disturbance
   okvis::kinematics::Transformation T_dist;
@@ -456,17 +469,19 @@ TEST(okvisTestSuite, SubmapAlignmentOptimisation){
 
   // Add residual blocks
   int count = 0;
-  for(auto p_b : pointCloud_b){
+  for (auto p_b : pointCloud_b)
+  {
     double sigx = distributionx(genx);
     double sigy = distributiony(geny);
     double sigz = distributionz(genz);
     Eigen::Vector3d disturbed_point;
     disturbed_point = p_b;
-    disturbed_point.x()+=sigx;
-    disturbed_point.y()+=sigy;
-    disturbed_point.z()+=sigz;
+    disturbed_point.x() += sigx;
+    disturbed_point.y() += sigy;
+    disturbed_point.z() += sigz;
 
-    if(count % outlier_count ==0){
+    if (count % outlier_count == 0)
+    {
       disturbed_point.x() += outlierdistx(outx);
       disturbed_point.y() -= outlierdisty(outy);
       disturbed_point.z() += outlierdistz(outz);
@@ -476,7 +491,7 @@ TEST(okvisTestSuite, SubmapAlignmentOptimisation){
     pointCloud_b_disturbed.push_back(disturbed_point);
 
     //::ceres::CostFunction* cost_function = new okvis::ceres::SubmapIcpError(map, disturbed_point, sigma_measurement);
-    //problem.AddResidualBlock(cost_function, NULL, poseParameterBlock_a.parameters(), poseParameterBlock_b.parameters());
+    // problem.AddResidualBlock(cost_function, NULL, poseParameterBlock_a.parameters(), poseParameterBlock_b.parameters());
   }
   save_point_cloud(pointCloud_b_disturbed, "cloud_disturbed.vtk", Eigen::Matrix4f::Identity());
 
@@ -484,11 +499,11 @@ TEST(okvisTestSuite, SubmapAlignmentOptimisation){
   std::cout << "Down-sampled point cloud to: " << pointCloud_b_disturbed_downsampled.size() << " points. Adding residuals..." << std::endl;
 
   // Downsample and add residual blocks
-  for(Eigen::Vector3d pt : pointCloud_b_disturbed_downsampled){
-    ::ceres::CostFunction* cost_function = new okvis::ceres::SubmapIcpError(map, pt, sigma_measurement);
+  for (Eigen::Vector3d pt : pointCloud_b_disturbed_downsampled)
+  {
+    ::ceres::CostFunction *cost_function = new okvis::ceres::SubmapIcpError(map, pt, sigma_measurement);
     problem.AddResidualBlock(cost_function, NULL, poseParameterBlock_a.parameters(), poseParameterBlock_b.parameters());
   }
-
 
   // Problem 1: Set {A} const and disturb & optimize for {B}
   std::cout << "### Problem 1: Set {A} const and disturb & optimize for {B} ###" << std::endl;
@@ -500,18 +515,23 @@ TEST(okvisTestSuite, SubmapAlignmentOptimisation){
   std::cout << "run the solver... " << std::endl;
   Solve(options, &problem, &summary);
 
-  std::cout << " ------ T_WSa (optimised) ------ \n" << poseParameterBlock_a.estimate().T() << std::endl;
+  std::cout << " ------ T_WSa (optimised) ------ \n"
+            << poseParameterBlock_a.estimate().T() << std::endl;
   std::cout << " ------------------------------- " << std::endl;
-  std::cout << " ------ T_WSb ------ \n" << T_WS_b.T() << std::endl;
+  std::cout << " ------ T_WSb ------ \n"
+            << T_WS_b.T() << std::endl;
   std::cout << " ------------------------------- " << std::endl;
-  std::cout << " ------ T_WS_b_dist ------ \n" << T_WS_b_dist.T() << std::endl;
+  std::cout << " ------ T_WS_b_dist ------ \n"
+            << T_WS_b_dist.T() << std::endl;
   std::cout << " ------------------------------- " << std::endl;
-  std::cout << " ------ T_WSb (optimised) ------ \n" << poseParameterBlock_b.estimate().T() << std::endl;
+  std::cout << " ------ T_WSb (optimised) ------ \n"
+            << poseParameterBlock_b.estimate().T() << std::endl;
   std::cout << " ------------------------------- " << std::endl;
 
   // Transform Point Cloud
   std::vector<Eigen::Vector3d, Eigen::aligned_allocator<Eigen::Vector3d>> opt;
-  for(size_t i = 0; i < pointCloud_b_disturbed_downsampled.size(); i++){
+  for (size_t i = 0; i < pointCloud_b_disturbed_downsampled.size(); i++)
+  {
     opt.push_back(T_WS_a.T3x4() * poseParameterBlock_b.estimate().T() * pointCloud_b_disturbed_downsampled.at(i).homogeneous());
   }
   std::cout << "Transformed point cloud has size:  " << opt.size() << " points" << std::endl;
@@ -519,16 +539,17 @@ TEST(okvisTestSuite, SubmapAlignmentOptimisation){
   save_point_cloud(opt, "opt.vtk", Eigen::Matrix4f::Identity());
 
   // Translation Error
-  EXPECT_LT((T_WS_b.r()-poseParameterBlock_b.estimate().r()).norm(), 1.5e-02) << "Translation Error too large!";
+  EXPECT_LT((T_WS_b.r() - poseParameterBlock_b.estimate().r()).norm(), 1.5e-02) << "Translation Error too large!";
   // Orientation Error
-  EXPECT_LT(2*(T_WS_b.q()*poseParameterBlock_b.estimate().q().inverse()).vec().norm(), 1e-02) << "Orientation Error too large!";
+  EXPECT_LT(2 * (T_WS_b.q() * poseParameterBlock_b.estimate().q().inverse()).vec().norm(), 1e-02) << "Orientation Error too large!";
 
   // Problem 2: Set {B} const and disturb & optimize for {A}
 
   // transform disturbed point cloud into frame A for visualisation
   // Transform Point Cloud
   std::vector<Eigen::Vector3d, Eigen::aligned_allocator<Eigen::Vector3d>> pointCloud_dist_in_a;
-  for(size_t i = 0; i < pointCloud_b_disturbed_downsampled.size(); i++){
+  for (size_t i = 0; i < pointCloud_b_disturbed_downsampled.size(); i++)
+  {
     pointCloud_dist_in_a.push_back(T_WS_a.T3x4() * T_WS_b_dist.T() * pointCloud_b_disturbed_downsampled.at(i).homogeneous());
   }
   std::cout << "Transformed point cloud has size:  " << pointCloud_dist_in_a.size() << " points" << std::endl;
@@ -547,15 +568,17 @@ TEST(okvisTestSuite, SubmapAlignmentOptimisation){
   std::cout << "run the solver... " << std::endl;
   Solve(options, &problem, &summary);
 
-  std::cout << " ------ T_WSa ------ \n" << T_WS_a.T() << std::endl;
+  std::cout << " ------ T_WSa ------ \n"
+            << T_WS_a.T() << std::endl;
   std::cout << " ------------------------------- " << std::endl;
-  std::cout << " ------ T_WS_a_dist ------ \n" << T_WS_a_dist.T() << std::endl;
+  std::cout << " ------ T_WS_a_dist ------ \n"
+            << T_WS_a_dist.T() << std::endl;
   std::cout << " ------------------------------- " << std::endl;
-  std::cout << " ------ T_WSa (optimised) ------ \n" << poseParameterBlock_a.estimate().T() << std::endl;
+  std::cout << " ------ T_WSa (optimised) ------ \n"
+            << poseParameterBlock_a.estimate().T() << std::endl;
   std::cout << " ------------------------------- " << std::endl;
 
-  EXPECT_LT((T_WS_a.r()-poseParameterBlock_a.estimate().r()).norm(), 1.5e-02) << "Translation Error too large!";
+  EXPECT_LT((T_WS_a.r() - poseParameterBlock_a.estimate().r()).norm(), 1.5e-02) << "Translation Error too large!";
   // Orientation Error
-  EXPECT_LT(2*(T_WS_a.q()*poseParameterBlock_a.estimate().q().inverse()).vec().norm(), 1e-02) << "Orientation Error too large!";
-
+  EXPECT_LT(2 * (T_WS_a.q() * poseParameterBlock_a.estimate().q().inverse()).vec().norm(), 1e-02) << "Orientation Error too large!";
 }

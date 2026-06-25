@@ -843,7 +843,7 @@ namespace okvis {
             // Now we transform the measurements into the map frame for integration
             if(integrationPublishCallback_) integrationPublishCallback_(supereightFrame.vecRayMeasurements);
             TimerSwitchable actualIntegrationTimer("9.2.1 Actual lidar integration");
-            integrator.integrateRayBatch(integration_counter_, supereightFrame.vecRayMeasurements, (*lidarSensors_).second);
+            integrator.integrateRayBatch(integration_counter_, supereightFrame.vecRayMeasurements);
             actualIntegrationTimer.stop();
             numIntegratedLidarFrames_++;
             integration_counter_++;
@@ -1417,7 +1417,7 @@ namespace okvis {
                 if(!frame_){
                   throw std::runtime_error("About to add lidar measurements and we have found a point where there is no frame initialized where there should have be");
                 }else{
-                  frame_->vecRayMeasurements.push_back({Eigen::Isometry3f(T_WL), 
+                  frame_->vecRayMeasurements.push_back(se::RayMeasurement{&lidarSensors_->second, Eigen::Isometry3f(T_WL), 
                                                         measurements[i].measurement.rayMeasurement.template cast<float>()});
                 }
               }
@@ -1622,12 +1622,13 @@ namespace okvis {
     Eigen::Isometry3f T_MW_iso(T_WM.inverse().T().cast<float>());
 
     for(size_t i = 0; i < number_of_measurements; i++) {
-        if((seFrame.vecRayMeasurements[i].second.norm() > lidarSensors_->second.far_plane) || (seFrame.vecRayMeasurements[i].second.norm() < lidarSensors_->second.near_plane)){
+        if((seFrame.vecRayMeasurements[i].ray_S.norm() > seFrame.vecRayMeasurements[i].sensor->far_plane) || 
+           (seFrame.vecRayMeasurements[i].ray_S.norm() < seFrame.vecRayMeasurements[i].sensor->near_plane)){
             number_of_actual_measurements--;
             continue;
         }
         // Transform se frame measurement into submap: T_WM.inverse() * T_WD * ray == world_to_submap*depth_to_submap * measurement_in_depth_sensor_frame
-        Eigen::Vector3f pt = T_MW_iso * seFrame.vecRayMeasurements[i].first * seFrame.vecRayMeasurements[i].second;
+        Eigen::Vector3f pt = T_MW_iso * seFrame.vecRayMeasurements[i].T_WS * seFrame.vecRayMeasurements[i].ray_S;
         std::optional<float> occ = map.interpField<se::Safe::On>(pt);
         if (occ){
             observed_counter++;
@@ -2086,12 +2087,14 @@ namespace okvis {
 
     for(const auto &rayMeasurement : vecRayMeasurements){
       // This seems to assume a world-aligned (0-based) voxel grid
-      T_KL = T_KW * rayMeasurement.first;
-      point_K = T_KL * rayMeasurement.second;
+      T_KL = T_KW * rayMeasurement.T_WS;
+      point_K = T_KL * rayMeasurement.ray_S;
 
       const auto voxel = Voxel((point_K / (mapConfig_.res / 2.0f)).cast<int>());
       if(allocatedVoxels.insert(voxel).second){
-        vecRayMeasurements[write_idx++] = std::pair<Eigen::Isometry3f, Eigen::Vector3f>(T_KL, rayMeasurement.second);
+        auto& measurement = vecRayMeasurements[write_idx++];
+        measurement.T_WS = T_KL;
+        measurement.ray_S = rayMeasurement.ray_S;
         if(submapConfig_.useMap2MapFactors || viParameters_.multisession){
           onlyRays.push_back(point_K.cast<double>());
         }

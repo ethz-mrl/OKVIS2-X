@@ -88,34 +88,34 @@ namespace okvis {
  * step. each seframe contains the entire list of keyframes with updated poses
  *
  */
-    typedef std::vector<std::pair<Eigen::Isometry3f, Eigen::Vector3f>, 
-              Eigen::aligned_allocator<std::pair<Eigen::Isometry3f, Eigen::Vector3f>>> RayVector;
+    typedef std::vector<se::RayMeasurement<se::Lidar>, Eigen::aligned_allocator<se::RayMeasurement<se::Lidar>>> RayVector;
 
     struct SupereightFrames {
         EIGEN_MAKE_ALIGNED_OPERATOR_NEW
-        uint64_t keyFrameId; // id of current Supereight Map
-        siFrameDataMap frameData_;
         bool loop_closure;
         unsigned int stateCounter_;
+        uint64_t keyFrameId; // id of current Supereight Map
+        siFrameDataMap frameData_;
         RayVector vecRayMeasurements;
         std::vector<okvis::AlignedMap<size_t, std::vector<std::pair<Eigen::Isometry3f, CameraMeasurement>>>> vecDepthFrames;
 
         SupereightFrames(const uint64_t &keyframeId = 0,
                         const siFrameDataMap &FrameDataMap = siFrameDataMap{},
                         const bool loop_closure = false,
-                        std::vector<std::pair<Eigen::Matrix4f, Eigen::Vector3f>, Eigen::aligned_allocator<std::pair<Eigen::Matrix4f, Eigen::Vector3f>>>* vecRayMeasurementsVal = nullptr,
+                        RayVector* vecRayMeasurementsVal = nullptr,
                         std::vector<okvis::AlignedMap<size_t, std::vector<std::pair<Eigen::Matrix4f, CameraMeasurement>>>>* vecDepthFramesVal = nullptr)
                           : keyFrameId(keyframeId), frameData_(FrameDataMap), 
                             loop_closure(loop_closure), stateCounter_(0) {
 
                         if(vecRayMeasurementsVal){
+                          vecRayMeasurements.reserve(vecRayMeasurementsVal->size());
                           for(size_t i = 0; i < vecRayMeasurementsVal->size(); i++){
-                            vecRayMeasurements.push_back({Eigen::Isometry3f(vecRayMeasurementsVal->at(i).first),
-                                                          vecRayMeasurementsVal->at(i).second});
+                            vecRayMeasurements.push_back(vecRayMeasurementsVal->at(i));
                           }
                         }
 
                         if(vecDepthFramesVal){
+                          vecDepthFrames.reserve(vecDepthFramesVal->size());
                           for(size_t i = 0; i < vecDepthFramesVal->size(); i++){
                             okvis::AlignedMap<size_t, std::vector<std::pair<Eigen::Isometry3f, CameraMeasurement>>> measurement;
                             for(auto& elements : vecDepthFramesVal->at(i)){
@@ -168,8 +168,7 @@ namespace okvis {
                                const std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>>&, bool)> alignmentPublishCallback;
     typedef std::function<void(const okvis::Time&, const Eigen::Vector3d&, const Eigen::Quaterniond&,
                                const Eigen::Vector3d&, const Eigen::Vector3d&)> realTimePublishingCallback;
-    typedef std::function<void(const std::vector<std::pair<Eigen::Isometry3f, Eigen::Vector3f>,
-                                Eigen::aligned_allocator<std::pair<Eigen::Isometry3f, Eigen::Vector3f>>>& rayPoseBatch)> IntegrationPublishCallback;
+    typedef std::function<void(const RayVector& rayPoseBatch)> IntegrationPublishCallback;
 
     class SubmappingInterface {
         public:
