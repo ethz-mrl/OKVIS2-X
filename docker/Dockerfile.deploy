@@ -1,0 +1,136 @@
+ARG BASE_IMAGE=nvcr.io/nvidia/cuda:12.8.1-devel-ubuntu24.04
+FROM ${BASE_IMAGE} AS deploy-base
+
+ARG TZ=Europe/Zurich
+
+ENV TZ=${TZ}
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN mkdir -p /ws
+
+# base deps
+RUN apt-get update && apt-get install -y \
+    curl \
+    apt-transport-https \
+    lsb-release \
+    software-properties-common \
+    wget \
+    rsync \
+    git \
+    git-lfs \
+    cmake \
+    ninja-build \
+    xauth \
+    dbus-x11 \
+    pkg-config \
+    jq \
+    gnupg \
+    unzip \
+    apt-utils \
+    gdb \
+    libomp-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# okvis2-x deps
+RUN apt-get update && apt-get --no-install-recommends install -y \
+    libgoogle-glog-dev \
+    libatlas-base-dev \
+    libeigen3-dev \
+    libsuitesparse-dev \
+    libboost-dev libboost-filesystem-dev \
+    libgeographiclib-dev \
+    libpcl-dev \
+    libompl-dev \
+    libopencv-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+### Torch
+RUN apt-get update && apt-get install --no-install-recommends -y \
+    python3-pip \
+    python3-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip3 install torch torchvision \
+    --index-url https://download.pytorch.org/whl/cu128 \
+    --break-system-packages
+RUN pip3 install tqdm ftfy regex einops --break-system-packages
+ENV Torch_DIR=/usr/local/lib/python3.12/dist-packages/torch
+ENV LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/usr/local/lib/python3.12/dist-packages/torch/lib
+
+### realsense2
+# deps (https://github.com/realsenseai/librealsense/blob/master/doc/installation.md#install-dependencies)
+RUN apt-get update && apt-get --no-install-recommends install -y \
+    libssl-dev libusb-1.0-0-dev libudev-dev pkg-config libgtk-3-dev libglfw3-dev libgl1-mesa-dev libglu1-mesa-dev at \
+    && rm -rf /var/lib/apt/lists/*
+# librealsense build
+RUN git clone -b v2.58.1 https://github.com/IntelRealSense/librealsense.git \
+    && cmake -S librealsense -B librealsense/build \
+         -DCMAKE_BUILD_TYPE=Release \
+         -DFORCE_LIBUVC=ON \
+         -DBUILD_WITH_CUDA=ON \
+         -DBUILD_WITH_DDS=OFF \
+         -DBUILD_EXAMPLES=ON \
+         -DBUILD_GRAPHICAL_EXAMPLES=ON \
+    && cmake --build librealsense/build --parallel \
+    && cmake --install librealsense/build \
+    && rm -rf librealsense
+
+### ROS 2 Jazzy
+ENV ROS_DISTRO=jazzy
+
+RUN apt-get update && apt-get --no-install-recommends install -y locales && rm -rf /var/lib/apt/lists/* \
+    && locale-gen en_US en_US.UTF-8 \
+    && update-locale LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
+ENV LANG=en_US.UTF-8
+RUN ROS_APT_SOURCE_VERSION=$(curl -s https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest | grep -F "tag_name" | awk -F\" '{print $4}') \
+    && curl -L -o /tmp/ros2-apt-source.deb "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.$( . /etc/os-release && echo $VERSION_CODENAME)_all.deb" \
+    && dpkg -i /tmp/ros2-apt-source.deb \
+    && rm /tmp/ros2-apt-source.deb \
+    && apt-get update && apt-get --no-install-recommends install -y ros-dev-tools ros-jazzy-desktop && rm -rf /var/lib/apt/lists/*
+
+RUN rosdep init && rosdep update
+# Source ROS 2
+RUN echo "source /opt/ros/${ROS_DISTRO}/setup.bash" >> /etc/bash.bashrc
+
+# Force ROS 2's libfastcdr to win symbol resolution over the copy
+# statically embedded in librealsense2.so
+ENV LD_PRELOAD=/opt/ros/${ROS_DISTRO}/lib/libfastcdr.so.2
+
+
+# deploy: self-contained RealSense bring-up image. The OKVIS2-X sources are the
+# currently checked-out working tree (COPY'd from the build context, submodules
+# included), so the image always reflects local state.
+FROM deploy-base AS deploy
+
+ENV OKVIS_WS=/ws
+
+# Disable the Fast-DDS shared-memory transport (UDPv4 only) for every shell/process in the
+# container, so the ros2 CLI shares the same transport as the nodes and avoids stale
+# /dev/shm lock-file spam. Image traffic is intra-process, so this has negligible cost.
+ENV FASTDDS_BUILTIN_TRANSPORTS=UDPv4
+
+# Pre-fetch the CLIP ViT-L/14@336px weights (~891 MB) into $HOME/.torch_hub so the FindAnything
+# query node finds them offline instead of downloading on first launch. The node verifies this
+# SHA256 (the hash is embedded in the URL path), so it must match exactly.
+RUN mkdir -p /root/.torch_hub \
+    && curl -fL --retry 3 -o /root/.torch_hub/ViT-L-14-336px.pt \
+       https://openaipublic.azureedge.net/clip/models/3035c92b350959924f9f00213499208652fc7ea050643e8b385c2dac08641f02/ViT-L-14-336px.pt \
+    && echo "3035c92b350959924f9f00213499208652fc7ea050643e8b385c2dac08641f02  /root/.torch_hub/ViT-L-14-336px.pt" | sha256sum -c -
+
+# Sibling ROS packages that live in their own repos (not part of this checkout).
+WORKDIR ${OKVIS_WS}/src
+RUN git clone https://github.com/ethz-mrl/okvis_msgs.git \
+    && git clone https://github.com/ethz-mrl/language_feature_node.git \
+    && git clone https://github.com/ethz-mrl/mrl-realsense-splitter.git
+
+# The OKVIS2-X sources themselves: copy the checked-out working tree (with submodules).
+COPY . ${OKVIS_WS}/src/okvis2-x-private
+
+WORKDIR ${OKVIS_WS}
+RUN apt-get update \
+    && rosdep install --from-paths src --ignore-src -r -y \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN . /opt/ros/${ROS_DISTRO}/setup.sh \
+    && colcon build --cmake-args -DUSE_NN=ON -DUSE_COLIDMAP=ON
+
+RUN echo "source ${OKVIS_WS}/install/setup.bash" >> /etc/bash.bashrc

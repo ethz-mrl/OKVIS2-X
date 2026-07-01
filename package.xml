@@ -39,6 +39,8 @@
   <depend>launch_testing_ros</depend>
 
   <exec_depend>ros2launch</exec_depend>
+  <exec_depend>realsense2_camera</exec_depend>
+  <exec_depend>mrl_realsense_splitter</exec_depend>
 
   <buildtool_export_depend>eigen3_cmake_module</buildtool_export_depend>
   <build_export_depend>eigen</build_export_depend>

@@ -1,0 +1,39 @@
+services:
+  okvis2-x-deploy:
+    image: okvis2-x-deploy:latest
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.deploy
+      args:
+        BASE_IMAGE: nvcr.io/nvidia/cuda:12.8.1-devel-ubuntu24.04
+    environment:
+      - DISPLAY=${DISPLAY}
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+      - QT_X11_NO_MITSHM=1
+    privileged: true
+    network_mode: host
+    ipc: host
+    working_dir: /ws
+    # Run as root: the RealSense HID IMU needs write access to /sys .../scan_elements
+    user: "0:0"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [ gpu ]
+    volumes:
+      - /dev:/dev
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - /tmp/.docker.xauth:/tmp/.docker.xauth:rw
+      - ${HOME}/.Xauthority
+    stdin_open: true
+    tty: true
+    # Launch the RealSense pipeline in FindAnything (vision_language) configuration.
+    command: >
+      bash -c "source /opt/ros/jazzy/setup.bash && source /ws/install/setup.bash &&
+      ros2 launch okvis okvis2x_node_realsense.launch.xml vision_language:=true
+      config_filename:=install/okvis/share/okvis/config/rsD455/okvis2.yaml
+      se_config_filename:=install/okvis/share/okvis/config/rsD455/se2.yaml"

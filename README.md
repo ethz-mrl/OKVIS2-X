@@ -222,6 +222,21 @@ To enable GPU support, use the respective GPU variants.
     docker compose -f docker/compose.dev.yaml up okvis2-x-dev-minimal-gpu
     docker compose -f docker/compose.dev.yaml up okvis2-x-dev-full-gpu
 
+#### RealSense FindAnything bring-up (deployment) ####
+
+`okvis2-x-deploy` (in `docker/compose.deploy.yaml`) is a self-contained service: the whole ROS 2 workspace is built into the image (nothing mounted from the host), and the container launches the RealSense component pipeline in FindAnything (`vision_language`) mode on start-up. The OKVIS2-X sources are copied from your currently checked-out working tree, so
+make sure the submodules are initialised first:
+
+    git submodule update --init --recursive
+
+The remaining ROS packages are cloned from GitHub when building:
+
+    docker compose -f docker/compose.deploy.yaml build
+    docker compose -f docker/compose.deploy.yaml up
+
+Requires a RealSense D455 attached and an X display (for the query GUI). The service runs as
+root, which the RealSense HID IMU needs.
+
 ### Building the project (no ROS2) ###
 
 Clone the OKVIS2-X repository:
@@ -508,20 +523,40 @@ You find examples for the datasets used in the paper in the respective subfolder
 ### Building the project with ROS2 ###
 <details>
   <summary>Click to expand</summary>
-  Create a workspace e.g.
+  The full ROS 2 setup is clone these repos → install dependencies → build → launch.
+
+  **1) Create a workspace and clone the repos.**
 
       mkdir -p ~/okvis_ws/src
       cd ~/okvis_ws/src
 
-  Now you can clone the repo
-
+      # OKVIS2-X itself (with submodules)
       git clone --recurse-submodules git@github.com:ethz-mrl/OKVIS2-X.git
 
-  Note: to successfully build and run the OKVIS2X nodes, you also need the following packages: [`language_feature_node`](https://github.com/ethz-mrl/language_feature_node), [`language_feature_msgs`](https://github.com/ethz-mrl/language_feature_msgs), [`okvis_msgs`](https://github.com/ethz-mrl/okvis_msgs) (all in our GitHub).
+      # Message packages (required to build the OKVIS2-X nodes)
+      git clone git@github.com:ethz-mrl/okvis_msgs.git
 
-  You may want to run rosdep to make sure all dependencies are installed.
+      # FindAnything text-query node (only needed for the vision_language mode)
+      git clone git@github.com:ethz-mrl/language_feature_node.git
 
-  Next, you can build:
+      # RealSense image splitter (only needed for the RealSense launch, see below)
+      git clone git@github.com:ethz-mrl/mrl-realsense-splitter.git
+
+  | Package | Purpose | When needed |
+  |---|---|---|
+  | [`OKVIS2-X`](https://github.com/ethz-mrl/OKVIS2-X) | The estimator, mapping and ROS 2 nodes/components | always |
+  | [`okvis_msgs`](https://github.com/ethz-mrl/okvis_msgs) | OKVIS state / pose-graph messages | always |
+  | [`language_feature_node`](https://github.com/ethz-mrl/language_feature_node) | Turn text queries into CLIP embeddings | FindAnything (`vision_language`) |
+  | [`mrl-realsense-splitter`](https://github.com/ethz-mrl/mrl-realsense-splitter) | Splits the RealSense emitter-on/-off image streams | RealSense launch |
+
+  **2) Install dependencies with rosdep.** From the workspace root this installs everything
+  declared in the `package.xml` files (e.g. `realsense2_camera` for the RealSense
+  launch); the workspace-local packages above are detected automatically.
+
+      cd ~/okvis_ws
+      rosdep install --from-paths src --ignore-src -r -y
+
+  **3) Build:**
 
       cd ~/okvis_ws
       colcon build
@@ -564,20 +599,171 @@ You find examples for the datasets used in the paper in the respective subfolder
 
   #### OKVIS2-X ROS2 nodes ####
 
-  There are two type of nodes: subscriber nodes and realsense nodes.
+  There are two launch families:
 
-  For the subscriber nodes, there are 5 different modes: `lidar`, `depth_image` (ros2 topic providing depth images), `stereo_network` (Stereo Depth Prediction), `depth_fusion` (MVS Depth Fusion), `vision_language` (FindAnything)
+  1. **Subscriber nodes** (`okvis2x_node_subscriber.launch.xml`) — OKVIS2-X runs as a plain
+     ROS 2 **node** (a standalone process) and subscribes to image/IMU topics published by
+     another source (a bag, a sensor driver, …).
+  2. **RealSense components** (`okvis2x_node_realsense.launch.xml`) — the standard
+     `realsense2_camera` driver, the image splitter and OKVIS2-X are composed as ROS 2
+     **components** in a single container for zero-copy data transfer (see
+     [*OKVIS2-X with RealSense as ROS 2 components*](#okvis2-x-with-realsense-as-ros-2-components-zero-copy)
+     below).
+
+  For the **subscriber nodes**, there are 5 different modes: `lidar`, `depth_image` (ros2 topic providing depth images), `stereo_network` (Stereo Depth Prediction), `depth_fusion` (MVS Depth Fusion), `vision_language` (FindAnything)
 
   ```bash
   ros2 launch okvis okvis2x_node_subscriber.launch.xml config_filename:=[config] se_config_filename:=[se2_config] \ 
       [lidar/depth_image/stereo_network/depth_fusion/vision_language]:=true
   ```
 
-  For the realsense nodes, there are 4 different modes: `depth_image` (ros2 topic providing depth images), `stereo_network` (Stereo Depth Prediction), `depth_fusion` (MVS Depth Fusion), `vision_language` (FindAnything)
+  For the **RealSense components**, there are 4 different modes: `depth_image` (ros2 topic providing depth images), `stereo_network` (Stereo Depth Prediction), `depth_fusion` (MVS Depth Fusion), `vision_language` (FindAnything)
   ```bash
   ros2 launch okvis okvis2x_node_realsense.launch.xml config_filename:=[config] se_config_filename:=[se2_config] \ 
-      [lidar/depth_image/stereo_network/depth_fusion/vision_language]:=true
+      [depth_image/stereo_network/depth_fusion/vision_language]:=true
   ```
+
+  ##### OKVIS2-X with RealSense as ROS 2 components (zero-copy) #####
+
+  `okvis2x_node_realsense.launch.xml` is the recommended way to run OKVIS2-X live
+  on a RealSense. Instead of OKVIS2-X opening the camera itself, it composes three components
+  inside one multi-threaded container (`component_container_mt`):
+
+  1. **`realsense2_camera`** — the standard Intel RealSense ROS 2 driver, publishing the raw
+     infra1 / infra2 / depth / color / IMU streams.
+  2. **[`mrl_realsense_splitter`](https://github.com/ethz-mrl/mrl-realsense-splitter)** — the
+     D455 strobes its dot projector (`emitter_on_off`) so that depth frames have the emitter
+     **on** (good depth) while infrared frames have it **off** (clean images for VIO). The
+     splitter demultiplexes the interleaved streams by reading each frame's emitter metadata
+     and republishes clean `*_clean` topics.
+  3. **OKVIS2-X** — the subscriber component (`Okvis2xNode` and the network variants) consuming
+     the split infrared, the color image and the IMU.
+
+  Because all three run in the same process with `use_intra_process_comms`, images are handed over by pointer (no serialization, no copy). This single launch file **brings up the camera for you**: the `realsense2_camera` driver is started as one of the composed components, so you do **not** run a separate `realsense2_camera` node alongside it.
+
+  **Example (RealSense D455, depth-image mode):**
+
+  ```bash
+  ros2 launch okvis okvis2x_node_realsense.launch.xml \
+      depth_image:=true \
+      config_filename:=<path-to>/okvis2.yaml \
+      se_config_filename:=<path-to>/se2.yaml
+  ```
+
+  Replace `<path-to>` with the location of your OKVIS estimator config (`okvis2.yaml`) and
+  submapping config (`se2.yaml`). Ready-made D455 configs ship with the package; after building,
+  they are installed at `install/okvis/share/okvis/config/rsD455/{okvis2,se2}.yaml`, so e.g.:
+
+  ```bash
+  ros2 launch okvis okvis2x_node_realsense.launch.xml \
+      depth_image:=true \
+      config_filename:=install/okvis/share/okvis/config/rsD455/okvis2.yaml \
+      se_config_filename:=install/okvis/share/okvis/config/rsD455/se2.yaml
+  ```
+
+  **Pick exactly one mode** by setting it to `true` (it replaces `depth_image:=true` above):
+
+  | Mode | Meaning |
+  |---|---|
+  | `depth_image:=true` | Use the RealSense depth stream directly (default depth sensor). |
+  | `stereo_network:=true` | Stereo depth prediction from the infrared pair (needs `-DUSE_NN=ON`). |
+  | `depth_fusion:=true` | Multi-view stereo depth fusion (needs `-DUSE_NN=ON`). |
+  | `vision_language:=true` | FindAnything open-vocabulary mapping (needs `-DUSE_NN=ON -DUSE_COLIDMAP=ON` and the `language_feature_node`). |
+
+  > **Network modes (`stereo_network`, `depth_fusion`, `vision_language`) need an NN build.**
+  > These nodes (`Okvis2xStereoNetworkNode`, `Okvis2xDepthfusionNetworkNode`,
+  > `Okvis2xLanguageNetworkNode`) are only compiled when okvis is built with `-DUSE_NN=ON`
+  > (see the LibTorch dependency above; add `-DUSE_GPU=ON` for CUDA). A non-NN build does **not**
+  > register them, so the launch fails with *"Failed to find class …"* followed by an
+  > `InvalidHandle: cannot use Destroyable` traceback (the latter is just the launch tearing down —
+  > the real error is the missing class). CMake auto-downloads the required models.
+  >
+  > **`vision_language` additionally needs the `language_feature_node` package** (the
+  > text-query → CLIP-embedding GUI node, `query_to_tensor`): clone
+  > [`ethz-mrl/language_feature_node`](https://github.com/ethz-mrl/language_feature_node) into your
+  > workspace `src/` and build it. It is an `ament_python` package whose Python runtime deps are
+  > **not** in `package.xml` — install them with pip: `einops ftfy regex tqdm PyQt5` (plus `torch`,
+  > `torchvision`). On first run it downloads the CLIP `ViT-L/14@336px` weights (~890 MB) to
+  > `~/.cache/clip` and opens a small query window (needs a display).
+
+  Other useful arguments: `rviz:=false` (don't start RViz), `save_submap_meshes:=true`,
+  `csv_path:=<dir>` (trajectory output), `container_name:=<name>`,
+  `rs_config_filename:=<realsense.yaml>` (RealSense stream configuration).
+
+  This requires the `mrl-realsense-splitter` package in your workspace and the
+  `realsense2_camera` driver installed (`rosdep install --from-paths src --ignore-src -r -y`,
+  see step 2 above). The launch brings the camera up under the fixed name `d455`; the RealSense
+  streams are configured via `config/rsD455/realsense.yaml`. Because the driver cannot enable
+  `emitter_on_off` at launch time, the launch file sets it via `ros2 param set` a few seconds
+  after start-up.
+
+  > **Tune the exposure for your scene.** The depth-module exposure strongly affects VIO quality:
+  > auto-exposure reacts to the strobing emitter and to scene changes, which makes the infrared
+  > image brightness (and thus feature tracking) jump frame-to-frame. For VIO you usually want a
+  > **fixed exposure** tuned to your environment. In `config/rsD455/realsense.yaml` set
+  > `depth_module.enable_auto_exposure: false` and pick a `depth_module.exposure` (in
+  > microseconds) that gives well-exposed, low-motion-blur infrared images for *your* lighting —
+  > brighter rooms need a smaller value, darker rooms a larger one (but keep it below the frame
+  > period, e.g. < ~33000 µs at 30 fps, or you cap the frame rate). Verify with
+  > `ros2 run rqt_image_view rqt_image_view /d455/infra1/image_rect_raw` and adjust live via
+  > `ros2 param set /d455 depth_module.exposure <µs>`. If you prefer auto-exposure, leave
+  > `enable_auto_exposure: true` and optionally raise its target with `depth_module.exposure`
+  > limits — but a tuned fixed exposure is recommended for repeatable VIO.
+
+  > **Troubleshooting — no `*_clean` topics:** The splitter only emits a `*_clean` stream when
+  > it reads a matching per-frame `frame_emitter_mode` from that stream's `.../metadata` topic.
+  >
+  > * **No `*_clean` at all (no depth, no infra):** your **librealsense/kernel does not expose
+  >   RealSense frame metadata**, so the metadata carries no `frame_emitter_mode` (the splitter
+  >   logs a throttled warning). Check with `ros2 topic echo --once /d455/depth/metadata` and
+  >   look for `frame_emitter_mode` in `json_data`; if missing, install/build a librealsense with
+  >   metadata support. See the
+  >   [mrl-realsense-splitter README](https://github.com/ethz-mrl/mrl-realsense-splitter#requirement-realsense-frame-metadata-read-this-first-if-you-get-no-output).
+  > * **`depth_clean` works but no `infra*_clean` (or vice-versa):** the emitter is **not
+  >   strobing** — it is stuck always-on, so every frame reports `emitter_mode=1` (depth matches,
+  >   infra does not). The launch sets `depth_module.emitter_on_off=true` ~6 s after start-up and
+  >   prints the result (`[okvis] resulting emitter_on_off setting: ...`). Confirm it says
+  >   `True`. Verify the modes actually alternate:
+  >   `ros2 topic echo /d455/infra1/metadata | grep -m4 frame_emitter_mode` should show both `0`
+  >   and `1`. If it is always `1`, `emitter_on_off` did not take effect (often because DDS
+  >   discovery was broken — see the SHM/inotify note below — so `ros2 param set` could not reach
+  >   the driver). Set it manually to test:
+  >   `ros2 param set /d455 depth_module.emitter_on_off true`.
+  >
+  > **Depth stream times out (`XXX Hardware Notification: Frames didn't arrive within 5 seconds`
+  > / `Depth stream start failure`) while the infrared streams work:** the camera's **depth
+  > stream intermittently fails to start**. This is a flaky-start symptom that appears when the
+  > camera firmware is **newer than the version the installed librealsense recommends** (e.g. FW
+  > `5.17.3.10` with librealsense `2.56.5`, whose recommended FW is `5.17.0.10` — check with
+  > `rs-enumerate-devices | grep -i firmware`). The driver config `config/rsD455/realsense.yaml`
+  > sets **`initial_reset: true`**, which hardware-resets the camera on start-up and clears the
+  > flaky state (measured: depth failed ~all cold starts without it, 0 failures across 8+ starts
+  > with it; it adds a few seconds to start-up). If depth still times out, **align firmware and
+  > librealsense versions** — either downgrade firmware to the recommended version with
+  > `rs-fw-update -f <recommended>.bin` (download from
+  > [Intel's D400 firmware releases](https://dev.intelrealsense.com/docs/firmware-releases-d400)),
+  > or upgrade librealsense to one that supports your firmware. As an out-of-band recovery you can
+  > also power-cycle the camera (unplug/replug, or `rs-enumerate-devices` after a `hardware_reset`).
+  >
+  > **`[RTPS_TRANSPORT_SHM Error] Failed init_port ... open_and_lock_file failed` / "No space
+  > left on device":** Fast-DDS leaks `/dev/shm/fastrtps_*` lock files when nodes are killed
+  > uncleanly, and its shared-memory transport consumes inotify instances; both accumulate over
+  > many runs and eventually break discovery and `inotify_add_watch`. This launch file already
+  > disables the SHM transport (via `config/fastdds_no_shm.xml`, set with `set_env`), so its own
+  > nodes are clean. To silence it for the `ros2` CLI too and recover a wedged system:
+  >
+  > ```bash
+  > # 1) Kill leftover nodes and clear stale shared memory
+  > pkill -f component_container_mt; pkill -f okvis_submap_republisher
+  > rm -f /dev/shm/fastrtps_* /dev/shm/sem.fastrtps_*
+  > # 2) Use the no-SHM profile for your shell's ros2 commands, and restart the daemon
+  > export FASTRTPS_DEFAULT_PROFILES_FILE=$(ros2 pkg prefix okvis)/share/okvis/config/fastdds_no_shm.xml
+  > export FASTDDS_DEFAULT_PROFILES_FILE=$FASTRTPS_DEFAULT_PROFILES_FILE
+  > ros2 daemon stop   # it restarts automatically under the new profile
+  > ```
+  > Add the two `export` lines to your `~/.bashrc` for a permanent fix. If you hit
+  > "No space left on device" (the inotify-instances limit, default 128), the cause is usually
+  > leftover nodes — kill them as above; to raise the ceiling: `sudo sysctl fs.inotify.max_user_instances=1024`.
 
   For the VI-only mode (OKVIS2-X without submapping), please set `enable_submapping=false` in `[config]` and launch with `depth_image:=true`. This will fall back to OKVIS2.
   ```bash
@@ -598,7 +784,8 @@ You find examples for the datasets used in the paper in the respective subfolder
   ```bash
   ros2 service call /okvis/shutdown std_srvs/srv/SetBool
   ```
-  * To run the **FindAnything** nodes you need additionally the `language_feature_node` and `language_feature_msgs` (for text queries) in your workspace: https://github.com/ethz-mrl/language_feature_node and https://github.com/ethz-mrl/language_feature_msgs.
+  * To run the **FindAnything** nodes you need additionally the `language_feature_node` (for text queries) in your workspace: https://github.com/ethz-mrl/language_feature_node.
+  * To run the **RealSense** launch (`okvis2x_node_realsense.launch.xml`) you need the [`mrl-realsense-splitter`](https://github.com/ethz-mrl/mrl-realsense-splitter) package in your workspace and the `realsense2_camera` driver installed via rosdep. See [*OKVIS2-X with RealSense as ROS 2 components*](#okvis2-x-with-realsense-as-ros-2-components-zero-copy) above.
 </details>
 
 

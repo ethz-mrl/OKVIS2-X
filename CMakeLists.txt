@@ -733,7 +733,7 @@ if(BUILD_ROS2)
     add_library(okvis2x_node_realsense_component SHARED okvis_ros2/src/okvis2x_node.cpp)
     target_link_libraries(okvis2x_node_realsense_component ${OKVIS_ROS2_NODE_LIBS})
     target_compile_definitions(okvis2x_node_realsense_component PUBLIC SRL_NAV_USE_REALSENSE)
-    rclcpp_components_register_nodes(okvis2x_node_realsense_component "OkvisRealsenseNode")
+    rclcpp_components_register_nodes(okvis2x_node_realsense_component "Okvis2xNodeRealsense")
     install(TARGETS okvis2x_node_realsense_component
       ARCHIVE DESTINATION lib
       LIBRARY DESTINATION lib

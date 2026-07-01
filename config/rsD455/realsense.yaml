@@ -1,0 +1,33 @@
+# RealSense D455 driver configuration for the okvis2x_node_realsense_component launch.
+#
+# This is consumed by the realsense2_camera::RealSenseNodeFactory composable node.
+# It enables the streams OKVIS2-X consumes: stereo infrared (cam0/cam1), color
+# (cam2) and depth (depth0), plus the IMU (imu0).
+#
+# NOTE: depth_module.emitter_on_off cannot be set at launch time by the driver.
+# The launch file sets it via `ros2 param set` a few seconds after start-up so
+# that the dot projector strobes: depth frames have the emitter ON (good depth),
+# infrared frames have it OFF (clean images for VIO). The mrl_realsense_splitter
+# demultiplexes the streams accordingly.
+
+
+initial_reset: true
+
+enable_color: true
+rgb_camera.color_profile: "640x480x15"
+
+enable_depth: true
+depth_module.depth_profile: "640x480x15"
+depth_module.enable_auto_exposure: false
+depth_module.exposure: 18000
+
+enable_infra1: true
+enable_infra2: true
+depth_module.infra_profile: "640x480x30"
+
+enable_gyro: true
+gyro_fps: 200
+enable_accel: true
+accel_fps: 200
+unite_imu_method: 2
+enable_motion: true

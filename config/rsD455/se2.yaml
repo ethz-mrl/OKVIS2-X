@@ -8,6 +8,7 @@ general:
   write_mesh_output: true
 
   # Sensor processing
+  depth_scaling_factor:       0.001
   sensor_measurement_downsampling: 2
   depth_image_resolution_downsampling: 2
 

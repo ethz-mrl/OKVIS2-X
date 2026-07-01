@@ -1,0 +1,10 @@
+**/.git
+**/.gitignore
+**/.gitmodules
+/build*
+**/build/
+install/
+log/
+.devcontainer/
+*.png
+*.asv

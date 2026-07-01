@@ -1,72 +1,145 @@
 <launch>
-    <arg name="rpg" default="false" />
-    <arg name="rgb" default="false" />
+    <!-- =====================================================================
+         OKVIS2-X RealSense launch using ROS 2 components (zero-copy).
+
+           1. realsense2_camera driver  -> raw infra1/infra2/depth/color/imu
+           2. mrl_realsense_splitter    -> splits emitter-ON depth from
+                                           emitter-OFF infrared by frame metadata
+           3. OKVIS2-X subscriber node  -> consumes the split + color + imu streams
+
+         It exposes 4 modes (mutually exclusive; pick exactly one):
+         depth_image, stereo_network, depth_fusion, vision_language.
+         ===================================================================== -->
+
     <arg name="config_filename" default="" />
     <arg name="se_config_filename" default="" />
     <arg name="csv_path" default="/tmp/"/>
-    <arg name="rs_rgb_exposure" default="100.0"/>
-    <arg name="republish_images" default="true"/>
     <arg name="mesh_cutoff_z" default="2.5"/>
     <arg name="save_submap_meshes" default="false"/>
     <arg name="rviz" default="true"/>
     <arg name="mesh" default="realsense.dae"/>
+    <!-- Set the State publishing rate to value > 0.0 if state publishing needed -->
+    <arg name="imu_propagated_state_publishing_rate" default="40.0"/>
+    <arg name="depth_sync_threshold" default="0.06"/>
+    <arg name="infrared_sync_threshold" default="0.05"/>
+
+    <!-- The 4 modes (mutually exclusive); pick exactly one -->
     <arg name="depth_image" default="false"/>
     <arg name="stereo_network" default="false"/>
     <arg name="depth_fusion" default="false"/>
     <arg name="vision_language" default="false"/>
-    <!-- Set the State publishing rate to value > 0.0 if state publishing needed -->
-    <arg name="imu_propagated_state_publishing_rate" default="40.0"/>
+
+    <!-- RealSense driver configuration -->
+    <arg name="rs_config_filename" default="$(find-pkg-share okvis)/config/rsD455/realsense.yaml"/>
+    <arg name="container_name" default="okvis_realsense_container"/>
+
+    <!-- IMPORTANT: never forget OMP_NUM_THREADS, otherwise depth integration is slow -->
     <set_env name="OMP_NUM_THREADS" value="2"/>
-    <!-- Add mesh for RVIZ visualization. In case you are using a different mesh, you will have to adjust
-         the IMU-to-body extrinsics (T_BS) in the okvis2 config file -->
 
-    <node pkg="okvis" exec="okvis2x_node_realsense" name="okvis" namespace="okvis" if="$(var depth_image)">
-        <param name="imu_propagated_state_publishing_rate" type="float" value="$(var imu_propagated_state_publishing_rate)"/>
-        <param name="realsense_rgb_exposure" type="float" value="$(var rs_rgb_exposure)"/>
-        <param name="republish_images" value="$(var republish_images)"/>
-        <param name="config_filename" value="$(var config_filename)"/>
-        <param name="se_config_filename" value="$(var se_config_filename)"/>
-        <param name="csv_path" value="$(var csv_path)"/>
-        <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
-        <param name="mesh_file" value="file://$(find-pkg-share okvis)/resources/meshes/$(var mesh)"/>
-    </node>
+    <!-- Disable the Fast-DDS shared-memory transport (UDPv4 only). This avoids the
+         "[RTPS_TRANSPORT_SHM Error] Failed init_port ... open_and_lock_file failed" spam from
+         stale /dev/shm lock files and relieves the per-user inotify limit. Heavy image traffic
+         is intra-process here, so this has negligible cost. Set inline (no external XML). -->
+    <set_env name="FASTDDS_BUILTIN_TRANSPORTS" value="UDPv4"/>
 
-    <node pkg="okvis" exec="okvis2x_stereo_network_node_realsense" name="okvis" namespace="okvis" if="$(var stereo_network)">
-        <param name="imu_propagated_state_publishing_rate" type="float" value="$(var imu_propagated_state_publishing_rate)"/>
-        <param name="realsense_rgb_exposure" type="float" value="$(var rs_rgb_exposure)"/>
-        <param name="republish_images" value="$(var republish_images)"/>
-        <param name="config_filename" value="$(var config_filename)"/>
-        <param name="se_config_filename" value="$(var se_config_filename)"/>
-        <param name="csv_path" value="$(var csv_path)"/>
-        <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
-        <param name="mesh_file" value="file://$(find-pkg-share okvis)/resources/meshes/$(var mesh)"/>
-    </node>
+    <node_container pkg="rclcpp_components" exec="component_container_mt" name="$(var container_name)" namespace="">
 
-    <node pkg="okvis" exec="okvis2x_depthfusion_network_node_realsense" name="okvis" namespace="okvis" if="$(var depth_fusion)">
-        <param name="imu_propagated_state_publishing_rate" type="float" value="$(var imu_propagated_state_publishing_rate)"/>
-        <param name="realsense_rgb_exposure" type="float" value="$(var rs_rgb_exposure)"/>
-        <param name="republish_images" value="$(var republish_images)"/>
-        <param name="config_filename" value="$(var config_filename)"/>
-        <param name="se_config_filename" value="$(var se_config_filename)"/>
-        <param name="csv_path" value="$(var csv_path)"/>
-        <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
-        <param name="mesh_file" value="file://$(find-pkg-share okvis)/resources/meshes/$(var mesh)"/>
-    </node>
+        <!-- (1) RealSense driver -->
+        <composable_node pkg="realsense2_camera" plugin="realsense2_camera::RealSenseNodeFactory" name="d455" namespace="">
+            <param name="camera_name" value="d455"/>
+            <param name="camera_namespace" value=""/>
+            <param from="$(var rs_config_filename)"/>
+            <extra_arg name="use_intra_process_comms" value="true"/>
+        </composable_node>
 
-    <node pkg="okvis" exec="okvis2x_language_network_node_realsense" name="okvis" namespace="okvis" if="$(var vision_language)">
-        <param name="imu_propagated_state_publishing_rate" type="float" value="$(var imu_propagated_state_publishing_rate)"/>
-        <param name="realsense_rgb_exposure" type="float" value="$(var rs_rgb_exposure)"/>
-        <param name="republish_images" value="$(var republish_images)"/>
-        <param name="config_filename" value="$(var config_filename)"/>
-        <param name="se_config_filename" value="$(var se_config_filename)"/>
-        <param name="csv_path" value="$(var csv_path)"/>
-        <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
-        <param name="mesh_file" value="file://$(find-pkg-share okvis)/resources/meshes/$(var mesh)"/>
-    </node>
+        <!-- (2) Image splitter: depth keeps emitter-ON frames, infrared keeps emitter-OFF frames -->
+        <composable_node pkg="mrl_realsense_splitter" plugin="mrl_realsense_splitter::RealSenseSplitter" name="realsense_splitter" namespace="">
+            <param name="input_topics" type="list_of_str" value-sep=" "
+                   value="/d455/depth/image_rect_raw /d455/infra1/image_rect_raw /d455/infra2/image_rect_raw"/>
+            <param name="output_topics" type="list_of_str" value-sep=" "
+                   value="/d455/depth_clean/image_rect_raw /d455/infra1_clean/image_rect_raw /d455/infra2_clean/image_rect_raw"/>
+            <param name="emitter_modes" type="list_of_int" value-sep=" " value="1 0 0"/>
+            <extra_arg name="use_intra_process_comms" value="true"/>
+        </composable_node>
 
+        <!-- (3a) depth_image: OKVIS2-X with a depth image topic -->
+        <composable_node pkg="okvis" plugin="Okvis2xNode" name="okvis" namespace="okvis" if="$(var depth_image)">
+            <param name="imu_propagated_state_publishing_rate" type="float" value="$(var imu_propagated_state_publishing_rate)"/>
+            <param name="config_filename" value="$(var config_filename)"/>
+            <param name="se_config_filename" value="$(var se_config_filename)"/>
+            <param name="csv_path" value="$(var csv_path)"/>
+            <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
+            <param name="depth_sync_threshold" type="float" value="$(var depth_sync_threshold)"/>
+            <param name="infrared_sync_threshold" type="float" value="$(var infrared_sync_threshold)"/>
+            <param name="mesh_file" value="file://$(find-pkg-share okvis)/resources/meshes/$(var mesh)"/>
+            <remap from="/okvis/cam0/image_raw" to="/d455/infra1_clean/image_rect_raw"/>
+            <remap from="/okvis/cam1/image_raw" to="/d455/infra2_clean/image_rect_raw"/>
+            <remap from="/okvis/cam2/image_raw" to="/d455/color/image_raw"/>
+            <remap from="/okvis/depth0/image_raw" to="/d455/depth_clean/image_rect_raw"/>
+            <remap from="/okvis/imu0" to="/d455/imu"/>
+            <extra_arg name="use_intra_process_comms" value="true"/>
+        </composable_node>
+
+        <!-- (3b) stereo_network: stereo depth prediction -->
+        <composable_node pkg="okvis" plugin="Okvis2xStereoNetworkNode" name="okvis" namespace="okvis" if="$(var stereo_network)">
+            <param name="imu_propagated_state_publishing_rate" type="float" value="$(var imu_propagated_state_publishing_rate)"/>
+            <param name="config_filename" value="$(var config_filename)"/>
+            <param name="se_config_filename" value="$(var se_config_filename)"/>
+            <param name="csv_path" value="$(var csv_path)"/>
+            <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
+            <param name="depth_sync_threshold" type="float" value="$(var depth_sync_threshold)"/>
+            <param name="infrared_sync_threshold" type="float" value="$(var infrared_sync_threshold)"/>
+            <param name="mesh_file" value="file://$(find-pkg-share okvis)/resources/meshes/$(var mesh)"/>
+            <remap from="/okvis/cam0/image_raw" to="/d455/infra1_clean/image_rect_raw"/>
+            <remap from="/okvis/cam1/image_raw" to="/d455/infra2_clean/image_rect_raw"/>
+            <remap from="/okvis/cam2/image_raw" to="/d455/color/image_raw"/>
+            <remap from="/okvis/depth0/image_raw" to="/d455/depth_clean/image_rect_raw"/>
+            <remap from="/okvis/imu0" to="/d455/imu"/>
+            <extra_arg name="use_intra_process_comms" value="true"/>
+        </composable_node>
+
+        <!-- (3c) depth_fusion: multi-view stereo depth fusion -->
+        <composable_node pkg="okvis" plugin="Okvis2xDepthfusionNetworkNode" name="okvis" namespace="okvis" if="$(var depth_fusion)">
+            <param name="imu_propagated_state_publishing_rate" type="float" value="$(var imu_propagated_state_publishing_rate)"/>
+            <param name="config_filename" value="$(var config_filename)"/>
+            <param name="se_config_filename" value="$(var se_config_filename)"/>
+            <param name="csv_path" value="$(var csv_path)"/>
+            <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
+            <param name="depth_sync_threshold" type="float" value="$(var depth_sync_threshold)"/>
+            <param name="infrared_sync_threshold" type="float" value="$(var infrared_sync_threshold)"/>
+            <param name="mesh_file" value="file://$(find-pkg-share okvis)/resources/meshes/$(var mesh)"/>
+            <remap from="/okvis/cam0/image_raw" to="/d455/infra1_clean/image_rect_raw"/>
+            <remap from="/okvis/cam1/image_raw" to="/d455/infra2_clean/image_rect_raw"/>
+            <remap from="/okvis/cam2/image_raw" to="/d455/color/image_raw"/>
+            <remap from="/okvis/depth0/image_raw" to="/d455/depth_clean/image_rect_raw"/>
+            <remap from="/okvis/imu0" to="/d455/imu"/>
+            <extra_arg name="use_intra_process_comms" value="true"/>
+        </composable_node>
+
+        <!-- (3d) vision_language: FindAnything -->
+        <composable_node pkg="okvis" plugin="Okvis2xLanguageNetworkNode" name="okvis" namespace="okvis" if="$(var vision_language)">
+            <param name="imu_propagated_state_publishing_rate" type="float" value="$(var imu_propagated_state_publishing_rate)"/>
+            <param name="config_filename" value="$(var config_filename)"/>
+            <param name="se_config_filename" value="$(var se_config_filename)"/>
+            <param name="csv_path" value="$(var csv_path)"/>
+            <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
+            <param name="depth_sync_threshold" type="float" value="$(var depth_sync_threshold)"/>
+            <param name="infrared_sync_threshold" type="float" value="$(var infrared_sync_threshold)"/>
+            <param name="mesh_file" value="file://$(find-pkg-share okvis)/resources/meshes/$(var mesh)"/>
+            <remap from="/okvis/cam0/image_raw" to="/d455/infra1_clean/image_rect_raw"/>
+            <remap from="/okvis/cam1/image_raw" to="/d455/infra2_clean/image_rect_raw"/>
+            <remap from="/okvis/cam2/image_raw" to="/d455/color/image_raw"/>
+            <remap from="/okvis/depth0/image_raw" to="/d455/depth_clean/image_rect_raw"/>
+            <remap from="/okvis/imu0" to="/d455/imu"/>
+            <extra_arg name="use_intra_process_comms" value="true"/>
+        </composable_node>
+    </node_container>
+
+    <!-- Query-to-tensor node for FindAnything text queries (vision_language only) -->
     <node pkg="language_feature_node" exec="query_to_tensor" name="language_feature_node" if="$(var vision_language)">
     </node>
 
+    <!-- Submap mesh republisher (executable; no composable variant) -->
     <node pkg="okvis" exec="okvis_submap_republisher" name="submap_mesh_republisher" namespace="okvis">
         <param name="visual_mesh_topic" value="submap_visual_mesh"/>
         <param name="object_table_topic" value="submap_object_table"/>
@@ -80,5 +153,10 @@
     </node>
 
     <node pkg="rviz2" exec="rviz2" name="rviz2" namespace="okvis" args="-d $(find-pkg-share okvis)/config/rviz2/rviz2_okvis2x_config.rviz" if="$(var rviz)"/>
-        
+
+    <!-- The RealSense driver cannot enable emitter_on_off at launch time, so we set it after start-up.-->
+    <timer period="6.0">
+        <executable output="screen" cmd="bash -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do ros2 param set /d455 depth_module.emitter_enabled 1 &gt; /dev/null 2&gt;&amp;1; if ros2 param set /d455 depth_module.emitter_on_off true; then break; fi; sleep 1; done; echo [okvis] resulting emitter_on_off setting:; ros2 param get /d455 depth_module.emitter_on_off'"/>
+    </timer>
+
 </launch>
