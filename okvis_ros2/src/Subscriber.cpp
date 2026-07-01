@@ -139,7 +139,7 @@ void Subscriber::imageCallback(const sensor_msgs::msg::Image::ConstSharedPtr& ms
   std::lock_guard<std::mutex> lock(time_mutex_);
   imagesReceived_.at(cameraIndex)[t.toNSec()] = filtered;
 
-  if (imagesReceived_.at(cameraIndex).size() > 10) {
+  if (streamsReady() && imagesReceived_.at(cameraIndex).size() > 10) {
     RCLCPP_WARN(
       node_->get_logger(),
       "Sync buffer size for camera %u is high: %lu. Processing lags behind and might cause drift!",
@@ -152,6 +152,12 @@ void Subscriber::imageCallback(const sensor_msgs::msg::Image::ConstSharedPtr& ms
 
 void Subscriber::imuCallback(const sensor_msgs::msg::Imu& msg)
 {
+  firstImuReceived_.store(true);
+
+  // Hold everything back until all streams are up.
+  if(!streamsReady()) {
+    return;
+  }
   // construct measurement
   okvis::Time timestamp(msg.header.stamp.sec, msg.header.stamp.nanosec);
   Eigen::Vector3d acc(msg.linear_acceleration.x, msg.linear_acceleration.y,
@@ -189,14 +195,17 @@ void Subscriber::depthCallback(const sensor_msgs::msg::Image::ConstSharedPtr& ms
 
   okvis::Time t(msg->header.stamp.sec, msg->header.stamp.nanosec);
 
-  if(!viInterface_->addDepthMeasurement(t, raw)){
-    //LOG(WARNING) << "Dropped last depth image frame for okvis interface";
+  // Only forward to the estimator once all streams are up
+  if(streamsReady()) {
+    if(!viInterface_->addDepthMeasurement(t, raw)){
+      //LOG(WARNING) << "Dropped last depth image frame for okvis interface";
+    }
   }
 
   // try sync
   std::lock_guard<std::mutex> lock(time_mutex_);
   depthImagesReceived_.at(cameraIndex)[t.toNSec()] = raw;
-  if (depthImagesReceived_.at(cameraIndex).size() > 10) {
+  if (streamsReady() && depthImagesReceived_.at(cameraIndex).size() > 10) {
     RCLCPP_WARN(
       node_->get_logger(),
       "Sync buffer size for depth camera %u is high: %lu. Processing lags behind and might cause drift!",
@@ -207,6 +216,11 @@ void Subscriber::depthCallback(const sensor_msgs::msg::Image::ConstSharedPtr& ms
 }
 
 void Subscriber::lidarCallback(const sensor_msgs::msg::PointCloud2& msg){
+
+  // Hold everything back until all streams are up.
+  if(!streamsReady()) {
+    return;
+  }
 
   // Check which type of LiDAR Point Cloud it is
   bool is_blk = (okvis::pointcloud_ros::has_field(msg, "stamp_high") && okvis::pointcloud_ros::has_field(msg, "stamp_low"));
@@ -314,6 +328,14 @@ void Subscriber::synchronizeData() {
     }
 
     if(synced && syncedDepth) {
+      // A complete image frame (all cameras, plus depth in depth mode) is available.
+      firstImageFrameReceived_.store(true);
+
+      // Hold everything back until all streams are up.
+      if(!streamsReady()) {
+        continue;
+      }
+
       bool isProcessor = false;
       #ifdef OKVIS_USE_NN
       okvis::Processor* casted_processor = dynamic_cast<okvis::Processor*>(viInterface_);

@@ -20,6 +20,7 @@
 #ifndef INCLUDE_OKVIS_SUBSCRIBER_HPP_
 #define INCLUDE_OKVIS_SUBSCRIBER_HPP_
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 
@@ -115,6 +116,12 @@ class Subscriber
   /// @brief function that performs the synchronization of the different ir and depth images for the slam system
   void synchronizeData();
 
+  /// @brief True once all streams are up, i.e. the first complete image frame (all cameras, plus
+  ///        depth in depth mode) and the first IMU message have been received.
+  bool streamsReady() const {
+    return firstImuReceived_.load() && firstImageFrameReceived_.load();
+  }
+
   /// @}
   /// @name Node and subscriber related
   /// @{
@@ -131,6 +138,9 @@ class Subscriber
   rclcpp::Subscription<geometry_msgs::msg::Transform>::SharedPtr subStartPlannerPose_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr subExploration_;
   uint16_t im_counter_ = 0;
+
+  std::atomic<bool> firstImuReceived_{false};        ///< Set once the first IMU message has arrived.
+  std::atomic<bool> firstImageFrameReceived_{false}; ///< Set once the first complete image frame (all cameras + depth if used) has arrived.
 
   /// @}
   
