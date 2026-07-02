@@ -60,7 +60,7 @@ bool SubmapIcpError::EvaluateWithMinimalJacobians(const double *const *parameter
 
   // current T_SaSb
   okvis::kinematics::Transformation T_SaSb = T_WS_a.inverse() * T_WS_b;
-  Eigen::Vector3d p_a = (T_SaSb.T() * p_b_.homogeneous()).head<3>();
+  Eigen::Vector3d p_a = T_SaSb.C() * p_b_ + T_SaSb.r();
 
   // Assess Occupancy and Gradient in submap
   std::optional<Eigen::Vector3f> gradf = okvis::gradFieldMeanOccup<se::Safe::On>(submapPtr_, p_a.cast<float>());
@@ -188,7 +188,7 @@ std::pair<bool, bool> SubmapIcpError::nonZeroFieldAndGradient(const double *cons
 
   // current T_SaSb
   okvis::kinematics::Transformation T_SaSb = T_WS_a.inverse() * T_WS_b;
-  Eigen::Vector3d p_a = (T_SaSb.T() * p_b_.homogeneous()).head<3>();
+  Eigen::Vector3d p_a = T_SaSb.C() * p_b_ + T_SaSb.r();
 
   // Assess Occupancy and Gradient in submap
   std::optional<Eigen::Vector3f> gradf = okvis::gradFieldMeanOccup<se::Safe::On>(submapPtr_, p_a.cast<float>());
