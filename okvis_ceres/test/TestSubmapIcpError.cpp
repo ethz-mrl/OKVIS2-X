@@ -37,10 +37,6 @@
 #include <random>
 #include <boost/filesystem.hpp>
 
-/***
- * Note: For these tests to run successfully, we have to disable the "Ceres Hack" in the implementation of the SubmapIcpError
- */
-
 // Get the absolute path of the current source file
 boost::filesystem::path source_file(__FILE__);
 // Get the project directory by navigating up

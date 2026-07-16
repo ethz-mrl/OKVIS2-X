@@ -41,10 +41,6 @@ bool SubmapIcpError::Evaluate(const double *const *parameters, double *residuals
 
 bool SubmapIcpError::EvaluateWithMinimalJacobians(const double *const *parameters, double *residuals,
                                                   double **jacobians, double **jacobiansMinimal) const {
-  if(!jacobians){
-    residuals[0] = 0.0;
-    return true;
-  }
 
   // T_WS_a
   Eigen::Map<const Eigen::Vector3d> t_WS_a(&parameters[0][0]);
