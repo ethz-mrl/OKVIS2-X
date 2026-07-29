@@ -356,6 +356,20 @@ inline bool Frame::resetDescriptors(const cv::Mat & descriptors) {
   return true;
 }
 
+// release memory of image
+void Frame::clearImage() {
+  if (!image_.empty()) {
+    image_ = cv::Mat();
+  }
+}
+
+// release memory of depth image
+void Frame::clearDepthImage() {
+  if (!depthImage_.empty()) {
+    depthImage_ = cv::Mat();
+  }
+}
+
 size_t Frame::numKeypoints() const {
   return keypoints_.size();
 }
