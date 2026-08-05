@@ -56,15 +56,6 @@ public:
   /// @brief Destructor: stops streaming.
   virtual ~DatasetReader();
 
-  /// @brief (Re-)setting the dataset path.
-  /// @param path The absolute or relative path to the dataset.
-  /// @return True, if the dateset folder structure could be created.
-  virtual bool setDatasetPath(const std::string & path) final;
-
-  /// @brief Setting skip duration in the beginning.
-  /// deltaT Duration [s] to skip in the beginning.
-  virtual bool setStartingDelay(const okvis::Duration & deltaT) final;
-
   /// @brief Starts reading the dataset.
   /// @return True, if successful
   virtual bool startStreaming() final;

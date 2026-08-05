@@ -385,6 +385,13 @@ namespace okvis {
 
     bool SubmappingInterface::addDepthMeasurement(std::map<size_t, std::vector<okvis::CameraMeasurement>>& frames){
         const size_t depthQueueSize = 4; //We want to buffer 4 depth images to give OKVIS to have time to compute the states
+
+        if (cameraSensors_) {
+          const size_t mappingCameraId = cameraSensors_.value().begin()->first;
+          if (frames.count(mappingCameraId) == 0)
+            return true;  // skip frame bundles that don't contain the mapping information
+        }
+
         sensorMeasurementDownsamplingCounter_++;
 
         if(sensorMeasurementDownsampling_ == 0){

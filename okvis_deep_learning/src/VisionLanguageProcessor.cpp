@@ -76,10 +76,36 @@ namespace okvis {
       }
 
       if(!foundRGBCam) {
-        throw std::runtime_error("Vision language requires an RGB camera camera, but there are non declared in the config file");
+        throw std::runtime_error("Vision language requires an RGB camera, but there are none declared in the config file");
       } else {
         LOG(INFO) << "The selected RGB camera for the language processor is camera with index " << rgbCamIndex_;
       }
+
+      bool foundDepthCam = false;
+      for (size_t i = 0; i < parameters.nCameraSystem.numCameras(); i++) {
+        if (parameters.nCameraSystem.cameraType(i).depthType.isDepthCamera) {
+          foundDepthCam = true;
+          depthCamIndex_ = i;
+          break;
+        }
+      }
+
+      if(!foundDepthCam) {
+        throw std::runtime_error("Vision language requires a depth camera, but there are none declared in the config file");
+      } else {
+        LOG(INFO) << "The selected depth camera for the language processor is camera with index " << depthCamIndex_;
+      }
+
+      OKVIS_ASSERT_TRUE(
+          Exception,
+          ((rgbCamIndex_ == depthCamIndex_) ||
+           (parameters.camera.sync_cameras.count(rgbCamIndex_) > 0 &&
+            parameters.camera.sync_cameras.count(depthCamIndex_) > 0)),
+          "RGB camera " << rgbCamIndex_ << " and depth camera "
+                        << depthCamIndex_
+                        << " must be synced so their frames arrive in the same "
+                           "callback (either same camera or both listed in "
+                           "camera_parameters.sync_cameras)")
 
       torch::Tensor rgbTensor = torch::zeros({parameters.nCameraSystem.cameraGeometry(rgbCamIndex_)->imageHeight(), 
                                               parameters.nCameraSystem.cameraGeometry(rgbCamIndex_)->imageWidth(), 
@@ -253,12 +279,6 @@ namespace okvis {
       // Set the processing flag true.
       isProcessing_ = true;
 
-      if(frames.count(rgbCamIndex_) == 0)
-      {
-          LOG(WARNING) << "RGB Missing!";
-          return;
-      }
-
       int vec_idx_rgb = -1;
 
       for(size_t i = 0; i < frames.at(rgbCamIndex_).size(); i++) {
@@ -270,10 +290,28 @@ namespace okvis {
 
       if(vec_idx_rgb == -1) {
         LOG(WARNING) << "Data in the same camera index as RGB image but no colour data available";
+        isProcessing_ = false;
         return;
       }
 
       auto& rgbFrame = frames.at(rgbCamIndex_)[vec_idx_rgb];
+
+      int vec_idx_depth = -1;
+
+      for(size_t i = 0; i < frames.at(depthCamIndex_).size(); i++) {
+        if(!frames.at(depthCamIndex_)[i].measurement.depthImage.empty()) {
+          vec_idx_depth = i;
+          break;
+        }
+      }
+
+      if(vec_idx_depth == -1) {
+        LOG(WARNING) << "Data in the same camera index as depth image but no depth data available";
+        isProcessing_ = false;
+        return;
+      }
+
+      auto& depthFrame = frames.at(depthCamIndex_)[vec_idx_depth];
 
       // if(rgbFrame.measurement.image.rows != 480 || rgbFrame.measurement.image.cols != 640 || rgbFrame.measurement.image.channels() != 3) {
       //   LOG(WARNING) << "Cannot forward VL model, image size is not 480x640, got " << rgbFrame.measurement.image.cols << "x" << rgbFrame.measurement.image.rows;
@@ -337,25 +375,13 @@ namespace okvis {
       rgbFrame.measurement.deep_learning_data["sam_masks"].shape = sam_segments->sizes().vec();
       rgbFrame.measurement.deep_learning_data["sam_masks"].data_ptr = std::shared_ptr<float>(sam_segments, reinterpret_cast<float*>(sam_segments->data_ptr()));
 
-      if(imageCallback_) {
-        imageCallback_(frames);
-      }
-
       // Save Depth + RGB + Color Images
       okvis::Time rgb_timestamp = rgbFrame.timeStamp;
       okvis::Time depth_timestamp;
       
       okvis::TimerSwitchable t4("Vision Language Processor 4 - Draw visualization data");
-      cv::Mat outputDepth;
-      for(const auto& vec_images : frames) {
-        for(const auto& image : vec_images.second) {
-          if(!image.measurement.depthImage.empty()) {
-            outputDepth = image.measurement.depthImage.clone();
-            depth_timestamp = image.timeStamp;
-            break;
-          }
-        }
-      }
+      cv::Mat outputDepth = depthFrame.measurement.depthImage.clone();
+
     //  // Get Sam Masks
     //  int64_t num_masks = rgbFrame.measurement.deep_learning_data["sam_masks"].shape[0];
     //  int64_t height = rgbFrame.measurement.deep_learning_data["sam_masks"].shape[1];
@@ -402,20 +428,20 @@ namespace okvis {
       //   depthFileList_ << std::to_string(depth_timestamp.toSec()) << " depth/" + std::to_string(depth_timestamp.toSec()) + ".png" << std::endl;
       // }
 
-      double min, max;
-      cv::minMaxLoc(outputDepth, &min, &max);
-      outputDepth = outputDepth / max;
-      outputDepth.setTo(1.0, outputDepth > 1.0);
-      outputDepth = outputDepth * 255.0f;
-      outputDepth.convertTo(outputDepth, CV_8UC1);
-      cv::Mat visMatColored;
-      cv::applyColorMap(outputDepth, visMatColored, cv::COLORMAP_INFERNO);
-
       VisualizationData visData;
       visData.rgbFrame = rgbFrame.measurement.image;
-      visData.depthImage = visMatColored;
-      visData.featureMap = output->clone();
-      visData.samMasks = sam_segments->clone();
+      visData.featureMap = *output;
+      visData.samMasks = *sam_segments;
+
+      double min, max;
+      cv::minMaxLoc(outputDepth, &min, &max);
+      if (max > 0.0) {
+        outputDepth = outputDepth / max;
+        outputDepth.setTo(1.0, outputDepth > 1.0);
+        outputDepth = outputDepth * 255.0f;
+        outputDepth.convertTo(outputDepth, CV_8UC1);
+        cv::applyColorMap(outputDepth, visData.depthImage, cv::COLORMAP_INFERNO);
+      }
 
       // if(saveDataset_){
       //   int width = sam_segments->sizes()[1];
@@ -462,10 +488,7 @@ namespace okvis {
 
     bool VLProcessor::addImages(const std::map<size_t, std::pair<okvis::Time, cv::Mat>> & images, 
                                 const std::map<size_t, std::pair<okvis::Time, cv::Mat>> & depthImages) {
-      if(depthImages.size() == 0) {
-          LOG(WARNING) << "Depth Image missing.";
-          return false;
-      }
+
       std::map<size_t, std::vector<okvis::CameraMeasurement>> camera_measurements;
       for(auto& it: images){
         okvis::CameraMeasurement camMeasurement;
@@ -518,16 +541,16 @@ namespace okvis {
     }
 
     void VLProcessor::processing() {
-      while(!shutdown_) {
-        std::map<size_t, std::vector<okvis::CameraMeasurement>> frame;
-        if(blocking_){
-          while(cameraMeasurementsQueue_.PopBlocking(&frame)) {
+      std::map<size_t, std::vector<okvis::CameraMeasurement>> frame;
+      while (!shutdown_) {
+        if ((blocking_ && cameraMeasurementsQueue_.PopBlocking(&frame)) ||
+            (!blocking_ && cameraMeasurementsQueue_.PopNonBlocking(&frame))) {
+          if (frame.count(rgbCamIndex_) > 0 &&
+              frame.count(depthCamIndex_) > 0) {  // process only frames with RGB and depth data
             processLanguageNetwork(frame);
           }
-        }
-        else{
-          while(cameraMeasurementsQueue_.PopNonBlocking(&frame)) {
-            processLanguageNetwork(frame);
+          if (imageCallback_) {
+            imageCallback_(frame);
           }
         }
       }

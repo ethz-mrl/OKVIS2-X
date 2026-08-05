@@ -175,13 +175,9 @@ void DepthFusionProcessor::processingStereo() {
     // StereoMeasurement sframe;
     std::map<size_t, std::vector<okvis::CameraMeasurement>> sframe;
     if (!cameraMeasurementsQueue_.Empty()) {
-      if(blocking_){
-        if (cameraMeasurementsQueue_.PopBlocking(&sframe)) {
-          processStereoNetwork(sframe);
-        }
-      }
-      else{
-        if (cameraMeasurementsQueue_.PopNonBlocking(&sframe)) {
+      if ((blocking_ && cameraMeasurementsQueue_.PopBlocking(&sframe)) ||
+          (!blocking_ && cameraMeasurementsQueue_.PopNonBlocking(&sframe))) {
+        if (sframe.count(idLeft_) > 0 && sframe.count(idRight_) > 0) {  // process only frames with stereo frames
           processStereoNetwork(sframe);
         }
       }
@@ -283,7 +279,11 @@ void DepthFusionProcessor::processStereoNetwork(std::map<size_t, std::vector<okv
   stereoOutput.measurement.depth = outputDepth;
   stereoOutput.measurement.sigma = outputSigma;
   if (idColor_) {
-    stereoOutput.measurement.rgbImage = frames.at(*idColor_).front().measurement.image;
+    if (frames.count(*idColor_) > 0) {
+      stereoOutput.measurement.rgbImage = frames.at(*idColor_).front().measurement.image;
+    } else {
+      LOG(WARNING) << "RGB frame of camera " << idColor_.value() << " missing";
+    }
   }
 
   // Queue for the MVS network.

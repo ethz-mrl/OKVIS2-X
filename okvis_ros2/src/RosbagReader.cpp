@@ -43,29 +43,13 @@ namespace okvis {
 
 RosbagReader::RosbagReader(const std::string& path, size_t numCameras,
                            const std::set<size_t> &syncCameras, const Duration & deltaT) :
-    numCameras_(numCameras), syncCameras_(syncCameras), deltaT_(deltaT) {
+    path_(path), numCameras_(numCameras), syncCameras_(syncCameras), deltaT_(deltaT) {
   streaming_ = false;
-  setDatasetPath(path);
   counter_ = 0;
 }
 
 RosbagReader::~RosbagReader() {
   stopStreaming();
-}
-
-bool RosbagReader::setDatasetPath(const std::string & path) {
-  path_ = path;
-  return true;
-}
-
-bool RosbagReader::setStartingDelay(const Duration &deltaT)
-{
-  if(streaming_) {
-    LOG(WARNING)<< "starting delay ignored, because streaming already started";
-    return false;
-  }
-  deltaT_ = deltaT;
-  return true;
 }
 
 bool RosbagReader::isStreaming()

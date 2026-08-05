@@ -26,8 +26,8 @@ namespace okvis {
     LeicaDatasetReader::LeicaDatasetReader(const std::string & path, const Duration & deltaT,
                                            bool useBottom, bool useFront, bool useLeft, bool useRight, bool useTop,
                                            const std::string cam_type, const std::optional<GpsParameters>& gpsParameters) :
-            deltaT_(deltaT), useBottom_(useBottom), useFront_(useFront), useLeft_(useLeft),
-            useRight_(useRight), useTop_(useTop), camType_(cam_type) {
+            path_(path), deltaT_(deltaT), useBottom_(useBottom), useFront_(useFront),
+            useLeft_(useLeft), useRight_(useRight), useTop_(useTop), camType_(cam_type) {
 
       if(gpsParameters) {
         gpsFlag_ = true;
@@ -39,7 +39,6 @@ namespace okvis {
         gpsFlag_ = false;
       }
       streaming_ = false;
-      setDatasetPath(path);
       counter_ = 0;
       numCameras_ = useBottom_ + useTop_ + useLeft_ + useRight_ + useFront_;
       std::cout << "[Cam Info] Using " << numCameras_ << " cameras." << std::endl;
@@ -47,21 +46,6 @@ namespace okvis {
 
     LeicaDatasetReader::~LeicaDatasetReader() {
       stopStreaming();
-    }
-
-    bool LeicaDatasetReader::setDatasetPath(const std::string & path) {
-      path_ = path;
-      return true;
-    }
-
-    bool LeicaDatasetReader::setStartingDelay(const Duration &deltaT)
-    {
-      if(streaming_) {
-        LOG(WARNING)<< "starting delay ignored, because streaming already started";
-        return false;
-      }
-      deltaT_ = deltaT;
-      return true;
     }
 
     bool LeicaDatasetReader::isStreaming()

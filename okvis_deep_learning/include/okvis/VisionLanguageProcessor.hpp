@@ -87,6 +87,7 @@ private:
   torch::jit::script::Module samModel_;
 
   size_t rgbCamIndex_;
+  size_t depthCamIndex_;
   torch::Tensor textEmbedding_;
   torch::jit::script::Module visionEncoder_;
   okvis::threadsafe::Queue<VisualizationData> visualisationsQueue_;

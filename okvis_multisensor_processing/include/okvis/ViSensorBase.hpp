@@ -123,15 +123,6 @@ public:
   /// To account for GNSS-to-UTC offset (Leap seconds)
   const uint64 GNSS_LEAP_NANOSECONDS = 0;
 
-  /// @brief (Re-)setting the dataset path.
-  /// @param path The absolute or relative path to the dataset.
-  /// @return True, if the dateset folder structure could be created.
-  virtual bool setDatasetPath(const std::string & path) = 0;
-
-  /// @brief Setting skip duration in the beginning.
-  /// deltaT Duration [s] to skip in the beginning.
-  virtual bool setStartingDelay(const okvis::Duration & deltaT) = 0;
-
   /// @brief Get the completion fraction read already.
   /// @return Fraction read already.
   virtual double completion() const = 0;

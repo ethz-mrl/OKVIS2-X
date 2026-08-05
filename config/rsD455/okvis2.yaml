@@ -53,7 +53,7 @@ cameras:
 # additional camera parameters
 camera_parameters:
     timestamp_tolerance: 0.005 # [s] stereo frame out-of-sync tolerance
-    sync_cameras: [0, 1] # the cameras that will be synchronised
+    sync_cameras: [0, 1, 2] # the cameras that will be synchronised
     image_delay: 0.0 # [s] timestamp_camera_correct = timestamp_camera - image_delay -0.00780146
     online_calibration: # some parameters to set the online 
         do_extrinsics: false # Do we online-calibrate extrinsics?

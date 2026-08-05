@@ -36,6 +36,13 @@ Stereo2DepthProcessor::Stereo2DepthProcessor(
   idLeft_ = parameters.camera.stereo_indices[0];
   idRight_ = parameters.camera.stereo_indices[1];
 
+  OKVIS_ASSERT_TRUE(
+      Exception,
+      parameters.camera.sync_cameras.count(idLeft_) > 0 && parameters.camera.sync_cameras.count(idRight_) > 0,
+      "Stereo cameras "
+          << idLeft_ << " and " << idRight_
+          << " must be listed in camera_parameters.sync_cameras so their frames arrive in the same callback")
+
   Eigen::VectorXd intrinsics;
   kinematics::Transformation T_lr;
   if(!parameters.nCameraSystem.cameraType(idLeft_).depthType.needRectify) {
@@ -117,7 +124,11 @@ void Stereo2DepthProcessor::display(std::map<std::string, cv::Mat> &images) {
 }
 
 bool Stereo2DepthProcessor::addImages(const std::map<size_t, std::pair<okvis::Time, cv::Mat>> & images,
-                                      const std::map<size_t, std::pair<okvis::Time, cv::Mat>> & depthImage) {
+                                      const std::map<size_t, std::pair<okvis::Time, cv::Mat>> &) {
+
+  if ((images.count(idLeft_) == 0) != (images.count(idRight_) == 0)) { // XOR
+    LOG(WARNING) << "Incomplete stereo frame";
+  }
 
   std::map<size_t, std::vector<okvis::CameraMeasurement>> camera_measurements;
   for(auto& it: images){
@@ -190,10 +201,6 @@ void Stereo2DepthProcessor::processStereoNetwork(std::map<size_t, std::vector<ok
   frame0.measurement.depthImage = tensorToCvMatFloat(outputDepth.to(torch::kFloat).detach().cpu()).clone();
   frame0.measurement.sigmaImage = tensorToCvMatFloat(outputSigma.to(torch::kFloat).detach().cpu()).clone();
 
-  if(imageCallback_) {
-    imageCallback_(frames);
-  }
-
   torch::Tensor vis = ((outputDisparity / 60.0f).clamp(0.0, 1.0f) * 255.0f).to(torch::kU8);
   cv::Mat visMat = tensorToCvMatByte(vis.detach().cpu());
   cv::Mat visMatColored;
@@ -221,16 +228,15 @@ void Stereo2DepthProcessor::processStereoNetwork(std::map<size_t, std::vector<ok
 }
 
 void Stereo2DepthProcessor::processing() {
-  while(!shutdown_) {
-    std::map<size_t, std::vector<okvis::CameraMeasurement>> frame;
-    if(blocking_){
-      while(cameraMeasurementsQueue_.PopBlocking(&frame)) {
+  std::map<size_t, std::vector<okvis::CameraMeasurement>> frame;
+  while (!shutdown_) {
+    if ((blocking_ && cameraMeasurementsQueue_.PopBlocking(&frame)) ||
+        (!blocking_ && cameraMeasurementsQueue_.PopNonBlocking(&frame))) {
+      if (frame.count(idLeft_) > 0 && frame.count(idRight_) > 0) {  // process only frames with stereo frames
         processStereoNetwork(frame);
       }
-    }
-    else{
-      while(cameraMeasurementsQueue_.PopNonBlocking(&frame)) {
-        processStereoNetwork(frame);
+      if (imageCallback_) {
+        imageCallback_(frame);
       }
     }
   }

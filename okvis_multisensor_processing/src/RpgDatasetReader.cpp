@@ -28,29 +28,13 @@ namespace okvis {
 
 RpgDatasetReader::RpgDatasetReader(const std::string & path,
                              const Duration & deltaT, int numCameras) :
-  deltaT_(deltaT), numCameras_(numCameras) {
+  path_(path), deltaT_(deltaT), numCameras_(numCameras) {
   streaming_ = false;
-  setDatasetPath(path);
   counter_ = 0;
 }
 
 RpgDatasetReader::~RpgDatasetReader() {
   stopStreaming();
-}
-
-bool RpgDatasetReader::setDatasetPath(const std::string & path) {
-  path_ = path;
-  return true;
-}
-
-bool RpgDatasetReader::setStartingDelay(const Duration &deltaT)
-{
-  if(streaming_) {
-    LOG(WARNING)<< "starting delay ignored, because streaming already started";
-    return false;
-  }
-  deltaT_ = deltaT;
-  return true;
 }
 
 bool RpgDatasetReader::isStreaming()

@@ -20,6 +20,8 @@
 #include <okvis/ObjectMapping.hpp>
 #include <Eigen/StdVector>
 
+#include <algorithm>
+
 
 namespace okvis {
 
@@ -172,6 +174,7 @@ namespace okvis {
     class SubmappingInterface {
         public:
         EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+        OKVIS_DEFINE_EXCEPTION(Exception, std::runtime_error)
 
         static constexpr size_t UNINITIALIZED_ID = std::numeric_limits<size_t>::max();
 
@@ -249,6 +252,20 @@ namespace okvis {
               
             }
 
+          }
+
+          if (cameraSensors_) {
+            std::set<decltype(cameraSensors_)::value_type::key_type> mapping_camera_ids;
+            for (const auto& cam : cameraSensors_.value()) {
+              mapping_camera_ids.insert(cam.first);
+            }
+            if (mapping_camera_ids.size() > 1) {
+              OKVIS_ASSERT_TRUE(
+                  Exception,
+                  std::includes(parameters.camera.sync_cameras.begin(), parameters.camera.sync_cameras.end(),
+                                mapping_camera_ids.begin(), mapping_camera_ids.end()),
+                  "All mapping cameras need to be synchronized.")
+            }
           }
 
           if(camInMapping && parameters.lidar) {

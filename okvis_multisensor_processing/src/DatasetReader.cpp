@@ -31,7 +31,7 @@ namespace okvis {
 DatasetReader::DatasetReader(
   const std::string& path, size_t numCameras, const std::set<size_t> &syncCameras,
   const Duration & deltaT, const std::optional<GpsParameters>& gpsParameters) :
-  numCameras_(numCameras), syncCameras_(syncCameras), deltaT_(deltaT) {
+  path_(path), numCameras_(numCameras), syncCameras_(syncCameras), deltaT_(deltaT) {
  
   if(gpsParameters) {
     gpsFlag_ = true;
@@ -43,28 +43,12 @@ DatasetReader::DatasetReader(
     gpsFlag_ = false;
   }
   streaming_ = false;
-  setDatasetPath(path);
   counter_ = 0;
   t_gps_ = okvis::Time(0.0);
 }
 
 DatasetReader::~DatasetReader() {
   stopStreaming();
-}
-
-bool DatasetReader::setDatasetPath(const std::string & path) {
-  path_ = path;
-  return true;
-}
-
-bool DatasetReader::setStartingDelay(const Duration &deltaT)
-{
-  if(streaming_) {
-    LOG(WARNING)<< "starting delay ignored, because streaming already started";
-    return false;
-  }
-  deltaT_ = deltaT;
-  return true;
 }
 
 bool DatasetReader::isStreaming()
