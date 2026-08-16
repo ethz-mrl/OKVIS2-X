@@ -7,3 +7,4 @@
 /documentation
 CMakeUserPresets.json
 *.pt
+/aero-vis_output

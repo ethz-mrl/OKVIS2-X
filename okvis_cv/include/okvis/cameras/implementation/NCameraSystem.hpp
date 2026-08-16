@@ -194,6 +194,16 @@ size_t NCameraSystem::numCameras() const {
   return cameraGeometries_.size();
 }
 
+size_t NCameraSystem::numEventCameras() const {
+  size_t count = 0;
+  for (const auto& type : cameraTypes_) {
+    if (type.isEvent) {
+      ++count;
+    }
+  }
+  return count;
+}
+
 size_t NCameraSystem::numUsedCameras() const {
   return numUsedCameras_;
 }

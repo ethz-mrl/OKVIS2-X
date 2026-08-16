@@ -131,6 +131,14 @@ bool DatasetWriter::addImuMeasurement(
   return true;
 }
 
+bool DatasetWriter::addEvents(const okvis::Time& /*stamp*/,
+                              const std::map<size_t, bool>& /*eventFlags*/,
+                              const std::map<size_t, cv::Mat>& /*images*/,
+                              const std::map<size_t, cv::Mat>& /*depthImages*/) {
+    LOG(ERROR) << "No addEvents Callback implemented for DatasetWriter.";
+    return false;
+}
+
 bool DatasetWriter::addLidarMeasurement(const Time& /*stamp*/, const Eigen::Vector3d& /*rayMeasurement*/) {
     LOG(ERROR) << "No addLidar Callback implemented for DatasetWriter.";
     return false;

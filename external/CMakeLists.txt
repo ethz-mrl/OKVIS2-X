@@ -56,3 +56,7 @@ if(BUILD_MULTISESSION)
                  ${CMAKE_CURRENT_SOURCE_DIR}/KISS-Matcher/cpp/kiss_matcher/3rdparty/robin/robin.cmake)
   add_subdirectory(KISS-Matcher/cpp/kiss_matcher)
 endif()
+
+if(BUILD_EVENT_SUPPORT)
+  add_subdirectory(superevent-runtime)
+endif()

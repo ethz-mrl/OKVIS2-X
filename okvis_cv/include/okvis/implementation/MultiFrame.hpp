@@ -19,6 +19,7 @@
 #pragma once
 
 #include <okvis/MultiFrame.hpp>
+#include <okvis/timing/Timer.hpp>
 
 
 /// \brief okvis Main namespace of this package.
@@ -109,6 +110,12 @@ void MultiFrame::setImage(size_t cameraIdx, const cv::Mat & image)
   frames_[cameraIdx].setImage(image);
 }
 
+void MultiFrame::setEventFlag(size_t cameraIdx, const bool eventFlag)
+{
+  OKVIS_ASSERT_TRUE_DBG(Exception, cameraIdx < frames_.size(), "Out of range")
+  frames_[cameraIdx].setEventFlag(eventFlag);
+}
+
 // Set the frame image;
 void MultiFrame::setDepthImage(size_t cameraIdx, const cv::Mat & depthImage)
 {
@@ -194,6 +201,54 @@ int MultiFrame::describe(size_t cameraIdx)
   return frames_[cameraIdx].describe();
 }
 
+#ifdef OKVIS_HAVE_SUPEREVENT
+void MultiFrame::detectAndDescribeEventStreamBatched(
+  std::shared_ptr<superevent::SuperEvent> eventDetectorAndDescriptorPtr,
+  bool prepareVisualization) {
+
+  std::vector<std::reference_wrapper<std::vector<cv::KeyPoint>>> keypointsRefsForAllCams;
+  std::vector<std::reference_wrapper<cv::Mat>> descriptorsRefsForAllCams;
+  for (auto& f : frames_) {
+    if (f.getFrameType() == Frame::FrameType::Events) {
+      f.clearKeypoints();
+      f.clearDescriptors();
+      f.clearLandmarks();
+      keypointsRefsForAllCams.emplace_back(std::ref(f.keypoints_));
+      descriptorsRefsForAllCams.emplace_back(std::ref(f.descriptors_));
+    }
+  }
+
+  // Run event detection and description
+  okvis::TimerSwitchable infTimer("1.1 MCTS generation + SuperEvent inference");
+  eventDetectorAndDescriptorPtr->batchedDetectAndDescribeFromEventStream(
+    keypointsRefsForAllCams, 
+    descriptorsRefsForAllCams,
+    !prepareVisualization);  // Only unfreeze MCTS if we do not want to visualize it
+  infTimer.stop();
+
+  // Create visualization of time surfaces
+  if (prepareVisualization) {
+    okvis::TimerSwitchable visTimer("1.2 Visualization preparation");
+    std::vector<cv::Mat> visFrameVector(keypointsRefsForAllCams.size());
+    eventDetectorAndDescriptorPtr->getVisFrames(visFrameVector);
+    size_t visIdx = 0;
+    for (size_t cameraIdx=0; cameraIdx<numFrames(); ++cameraIdx) {
+      if (frames_[cameraIdx].getFrameType() == Frame::FrameType::Events) {
+        frames_[cameraIdx].setEventVisImage(visFrameVector[visIdx]);
+        ++visIdx;
+      }
+    }
+    visTimer.stop();
+  }
+
+  for (auto& f : frames_) {
+    if (f.getFrameType() == Frame::FrameType::Events) {
+      f.resizeLandmarksToMatchNumberOfKeypoints();
+    }
+  }
+}
+#endif
+
 // Compute the back projections. Caching them should speed up things like repeated
 int MultiFrame::computeBackProjections(size_t cameraIdx) {
   OKVIS_ASSERT_TRUE_DBG(Exception, cameraIdx < frames_.size(), "Out of range")
@@ -246,7 +301,7 @@ bool MultiFrame::getClassification(
 
 // Access the descriptor -- CAUTION: high-speed version.
 ///        returns nullptr if out of bounds.
-const unsigned char * MultiFrame::keypointDescriptor(size_t cameraIdx,
+const uint8_t* MultiFrame::keypointDescriptor(size_t cameraIdx,
                                                      size_t keypointIdx) const
 {
   OKVIS_ASSERT_TRUE_DBG(Exception, cameraIdx < frames_.size(), "Out of range")
@@ -324,5 +379,20 @@ size_t MultiFrame::numKeypoints() const
   return numKeypoints;
 }
 
+// Check if any frame has an image
+bool MultiFrame::hasImages() const {
+  for (const auto& f : frames_) {
+    if (f.hasImage()) return true;
+  }
+  return false;
+}
+
+// Check if any frame has events
+bool MultiFrame::hasEvents() const {
+  for (const auto& f : frames_) {
+    if (f.hasEvents()) return true;
+  }
+  return false;
+}
 
 }// namespace okvis

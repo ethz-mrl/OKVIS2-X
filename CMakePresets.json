@@ -1,5 +1,6 @@
 {
-  "version": 6,
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
   "configurePresets": [
     {
       "name": "default",
@@ -17,7 +18,8 @@
         "USE_GPU": "OFF",
         "DO_TIMING": "ON",
         "BUILD_SHARED_LIBS": "OFF",
-        "USE_COLIDMAP": "ON"
+        "USE_COLIDMAP": "ON",
+        "BUILD_EVENT_SUPPORT": "OFF"
       }
     },
     {
@@ -64,6 +66,33 @@
         "HAVE_LIBREALSENSE": "OFF",
         "USE_NN": "OFF"
       }
+    },
+    {
+      "name": "event",
+      "inherits": "release",
+      "cacheVariables": {
+        "HAVE_LIBREALSENSE": "OFF",
+        "USE_NN": "ON",
+        "USE_GPU": "ON",
+        "USE_COLIDMAP": "OFF",
+        "BUILD_EVENT_SUPPORT": "ON",
+        "USE_SUPERLITE": "ON",
+        "BUILD_EVENT_LOADERS": "ON",
+        "HAVE_OPENEB": "ON",
+        "HAVE_H5CPP": "ON",
+        "BUILD_EXAMPLE": "OFF",
+        "SUPEREVENT_TIMING": "OFF"
+      }
+    },
+    {
+      "name": "event-minimal",
+      "inherits": "event",
+      "cacheVariables": {
+        "USE_GPU": "OFF",
+        "USE_SUPERLITE": "OFF",
+        "HAVE_OPENEB": "OFF",
+        "HAVE_H5CPP": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -95,6 +124,16 @@
     {
       "name": "minimal",
       "configurePreset": "minimal",
+      "jobs": 0
+    },
+    {
+      "name": "event-minimal",
+      "configurePreset": "event-minimal",
+      "jobs": 0
+    },
+    {
+      "name": "event",
+      "configurePreset": "event",
       "jobs": 0
     }
   ],
@@ -137,6 +176,16 @@
       "name": "minimal",
       "inherits": "default",
       "configurePreset": "minimal"
+    },
+    {
+      "name": "event-minimal",
+      "inherits": "default",
+      "configurePreset": "event-minimal"
+    },
+    {
+      "name": "event",
+      "inherits": "default",
+      "configurePreset": "event"
     }
   ]
 }

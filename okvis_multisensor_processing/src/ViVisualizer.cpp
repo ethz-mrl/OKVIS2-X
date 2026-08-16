@@ -68,7 +68,11 @@ cv::Mat ViVisualizer::drawMatches(VisualizationData::Ptr& data,
   cv::Mat outimg(im_rows, im_cols, CV_8UC3);
   cv::Mat current = outimg;
 
-  cv::cvtColor(frame->image(image_number), current, cv::COLOR_GRAY2BGR);
+  if (frame->image(image_number).channels() == 1) {
+    cv::cvtColor(frame->image(image_number), current, cv::COLOR_GRAY2BGR);
+  } else {
+    frame->image(image_number).copyTo(current);
+  }
 
   // loop-closure frame?
   cv::Mat tmp(im_rows, im_cols, CV_8UC3);

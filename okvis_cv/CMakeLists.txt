@@ -49,13 +49,19 @@ target_link_libraries(${LIB_NAME}
   PUBLIC
     ${OpenCV_LIBS}
     Eigen3::Eigen
+    okvis::Common
     okvis::Kinematics
     okvis::Time
+    okvis::Timing
     okvis::Util
   PRIVATE
     brisk::brisk
     ${TORCH_LIBRARIES}
 )
+if(BUILD_EVENT_SUPPORT)
+  target_link_libraries(${LIB_NAME} PUBLIC superevent::superevent)
+  target_compile_definitions(${LIB_NAME} PUBLIC OKVIS_HAVE_SUPEREVENT)
+endif()
 target_compile_features(${LIB_NAME} PUBLIC cxx_std_${OKVIS_CXX_STANDARD})
 target_compile_options(${LIB_NAME}
   PUBLIC

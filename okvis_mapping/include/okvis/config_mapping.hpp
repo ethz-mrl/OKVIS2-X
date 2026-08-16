@@ -28,21 +28,21 @@ struct SubMapConfig{
 
     /** directory to save mesh files to
      */
-    std::string resultsDirectory;
+    std::string resultsDirectory = "/tmp";
 
     /** Are debug outputs printed / exported?
     */
-    bool write_mesh_output;
+    bool write_mesh_output = false;
 
     /**
      * Downsampling rate of the depth sensor measurements, ToDo: implement for LiDAR
     */
-    size_t sensorMeasurementDownsampling;
+    size_t sensorMeasurementDownsampling = 1;
 
     /**
      * Downsampling factor of the depth image resolution
     */
-    size_t depthImageResDownsampling;
+    size_t depthImageResDownsampling = 1;
 
     /**
      * How many keyframes conform a submap

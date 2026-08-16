@@ -41,12 +41,11 @@ namespace okvis
 
 static const int cameraInputQueueSize = 2;
 
-
 // Constructor.
 ThreadedSlam::ThreadedSlam(ViParameters &parameters, std::string dBowDir, se::SubMapConfig subMapConfig) :
   visualizer_(parameters),
   hasStarted_(false),
-  frontend_(parameters.nCameraSystem.numCameras(), dBowDir),
+  frontend_(parameters.nCameraSystem.numCameras(), dBowDir, parameters.nCameraSystem.numEventCameras()),
   parameters_(parameters),
   submapConfig_(subMapConfig),
   useAlignmentFactors_(submapConfig_.useMap2LiveFactors)
@@ -68,13 +67,24 @@ void ThreadedSlam::init()
   const size_t numCameras = parameters_.nCameraSystem.numCameras();
   shutdown_ = false;
 
+  Eigen::Vector2i imageDimension;
+  imageDimension << parameters_.nCameraSystem.cameraGeometry(0)->imageWidth(), parameters_.nCameraSystem.cameraGeometry(0)->imageHeight();
+  for (size_t idx=1; idx<numCameras; ++idx) {
+    assert(imageDimension[0] == parameters_.nCameraSystem.cameraGeometry(idx)->imageWidth()
+        && imageDimension[1] == parameters_.nCameraSystem.cameraGeometry(idx)->imageHeight()
+        && "All cameras must have the same resolution. Please check your config file.");
+  }
+
   // setup frontend
+  frontend_.setImageDimension(imageDimension);
+  frontend_.setSuperEventParameters(parameters_.frontend.super_event);
   frontend_.setBriskDetectionOctaves(size_t(parameters_.frontend.octaves));
   frontend_.setBriskDetectionThreshold(parameters_.frontend.detection_threshold);
   frontend_.setBriskDetectionAbsoluteThreshold(parameters_.frontend.absolute_threshold);
   frontend_.setBriskMatchingThreshold(parameters_.frontend.matching_threshold);
   frontend_.setBriskDetectionMaximumKeypoints(size_t(parameters_.frontend.max_num_keypoints));
   frontend_.setKeyframeInsertionOverlapThreshold(float(parameters_.frontend.keyframe_overlap));
+  frontend_.setRansacMinInlierRatio(parameters_.frontend.ransac_min_inlier_ratio);
 
   // setup estimator
   estimator_.addImu(parameters_.imu);
@@ -236,6 +246,74 @@ bool ThreadedSlam::addImages(const okvis::Time & stamp,
   }
 }
 
+// Add new events
+bool ThreadedSlam::addEvents(const okvis::Time & stamp,
+                             const std::map<size_t, bool> & eventFlags,
+                             const std::map<size_t, cv::Mat> & images,
+                             const std::map<size_t, cv::Mat> & depthImages)
+{
+  // remove image delay:
+  // timestamp_camera_correct = timestamp_camera - image_delay
+  const Time stampCorrected = stamp - Duration(parameters_.camera.image_delay);
+
+  // assemble frame
+  const size_t numCameras = parameters_.nCameraSystem.numCameras();
+  std::vector<okvis::CameraMeasurement> frames(numCameras);
+  frames.at(0).timeStamp = stampCorrected; // slight hack -- always have the timestamp here.
+  bool useFrame = false;
+
+  // Events
+  for(const auto & eFlag : eventFlags) {
+    if(parameters_.nCameraSystem.isCameraConfigured(eFlag.first) && 
+       parameters_.nCameraSystem.cameraType(eFlag.first).isUsed) {
+      frames.at(eFlag.first).measurement.eventFlag = eFlag.second;
+      frames.at(eFlag.first).timeStamp = stampCorrected;
+      frames.at(eFlag.first).sensorId = eFlag.first;
+      frames.at(eFlag.first).measurement.deliversKeypoints = false;
+      useFrame = true;
+    }
+  }
+
+  // Frames
+  for(const auto & image : images) {
+    if(parameters_.nCameraSystem.isCameraConfigured(image.first) && 
+       parameters_.nCameraSystem.cameraType(image.first).isUsed) {
+      frames.at(image.first).measurement.image = image.second;
+      frames.at(image.first).timeStamp = stampCorrected;
+      frames.at(image.first).sensorId = image.first;
+      frames.at(image.first).measurement.deliversKeypoints = false;
+      useFrame = true;
+    }
+  }
+
+  // Depth
+  for(const auto & depthImage : depthImages) {
+    if(parameters_.nCameraSystem.cameraType(depthImage.first).isUsed) {
+      frames.at(depthImage.first).measurement.depthImage = depthImage.second;
+      frames.at(depthImage.first).timeStamp = stampCorrected;
+      frames.at(depthImage.first).sensorId = depthImage.first;
+      frames.at(depthImage.first).measurement.deliversKeypoints = false;
+    }
+  }
+
+  if(!useFrame) {
+    return true; // the frame is not used, so quitely ignore.
+  }
+
+  if (blocking_)
+  {
+    return cameraMeasurementsReceived_.PushBlockingIfFull(frames,1);
+  }
+  else
+  {
+    if(cameraMeasurementsReceived_.PushNonBlockingDroppingIfFull(frames, cameraInputQueueSize)) {
+      LOG(WARNING) << "frame drop ";
+      return false;
+    }
+    return true;
+  }
+}
+
 // Add an IMU measurement.
 bool ThreadedSlam::addImuMeasurement(const okvis::Time& stamp,
                                      const Eigen::Vector3d& alpha,
@@ -265,7 +343,8 @@ bool ThreadedSlam::addImuMeasurement(const okvis::Time& stamp,
   else
   {
     if(imuMeasurementsReceived_.PushNonBlockingDroppingIfFull(
-         imu_measurement, size_t(imuQueueSize))) {
+         imu_measurement, size_t(imuQueueSize))
+         && frontend_.isInitialized()) {
       LOG(WARNING) << "imu measurement drop ";
       return false;
     }
@@ -280,6 +359,11 @@ bool ThreadedSlam::addLidarMeasurement(const okvis::Time &stamp,
 {
   if(!useAlignmentFactors_){
     return false;
+  }
+
+  // Do not queue rays before the frontend has initialised
+  if (!frontend_.isInitialized()) {
+    return true;
   }
 
   // Check if ray contrains inf or nan.
@@ -453,9 +537,13 @@ bool ThreadedSlam::getNextFrame(MultiFramePtr &multiFrame) {
   {
     cv::Mat filtered = frames.at(im).measurement.image;
     if(!filtered.empty()) {
-      success = true; // require at least one image, depth-only is not considered a success.
+      success = true; // require at least one image or events, depth-only is not considered a success.
+      multiFrame->setImage(im, filtered);
     }
-    multiFrame->setImage(im, filtered);
+    if(frames.at(im).measurement.eventFlag) {
+      success = true;
+      multiFrame->setEventFlag(im, true);
+    }
     multiFrame->setDepthImage(im, frames.at(im).measurement.depthImage);
   }
   return success;
@@ -485,7 +573,8 @@ bool ThreadedSlam::processFrame() {
     }
 
     if(parameters_.imu.use) {
-      if(multiFrame->timestamp()-Duration(imuTemporalOverlap) <= imuMeasurement.timeStamp) {
+      if(imuTemporalOverlap > multiFrame->timestamp().toSec() ||
+          multiFrame->timestamp()-Duration(imuTemporalOverlap) <= imuMeasurement.timeStamp) {
         // that's bad, we have frames without IMU measurements. Discard too old frames
         LOG(WARNING) << "startup: dropping frame because IMU measurements are newer, t="
                      << imuMeasurement.timeStamp;
@@ -575,30 +664,36 @@ bool ThreadedSlam::processFrame() {
 
     // detection -- needed to check if we can start up
     TimerSwitchable detectTimer("1 DetectAndDescribe");
-    if(parameters_.frontend.parallelise_detection) {
-      std::vector<std::shared_ptr<std::thread>> detectionThreads;
-      for(size_t im = 1; im < numCameras; ++im) {
-        kinematics::Transformation T_WC = T_WS * (*parameters_.nCameraSystem.T_SC(im));
-        if(!multiFrame->image(im).empty()) {
-          detectionThreads.emplace_back(
-              new std::thread(&Frontend::detectAndDescribe, &frontend_,
-                              im,  multiFrame, T_WC, nullptr));
+    if(multiFrame->hasImages()) {
+      if (parameters_.frontend.parallelise_detection) {
+        std::vector<std::shared_ptr<std::thread>> detectionThreads;
+        for(size_t im = 1; im < numCameras; ++im) {
+          kinematics::Transformation T_WC = T_WS * (*parameters_.nCameraSystem.T_SC(im));
+          if(multiFrame->hasImage(im)) {
+            detectionThreads.emplace_back(
+                new std::thread(&Frontend::detectAndDescribe, &frontend_,
+                                im,  multiFrame, T_WC, nullptr));
+          }
+        }
+        kinematics::Transformation T_WC0 = T_WS * (*parameters_.nCameraSystem.T_SC(0));
+        if(multiFrame->hasImage(0)) {
+          frontend_.detectAndDescribe(0, multiFrame, T_WC0, nullptr);
+        }
+        for(size_t i = 0; i < detectionThreads.size(); ++i) {
+          detectionThreads[i]->join();
+        }
+      } else {
+        for(size_t im = 0; im < numCameras; ++im) {
+          kinematics::Transformation T_WC = T_WS * (*parameters_.nCameraSystem.T_SC(im));
+          if(!multiFrame->image(im).empty()) {
+            frontend_.detectAndDescribe(im,  multiFrame, T_WC, nullptr);
+          }
         }
       }
-      kinematics::Transformation T_WC0 = T_WS * (*parameters_.nCameraSystem.T_SC(0));
-      if(!multiFrame->image(0).empty()) {
-        frontend_.detectAndDescribe(0, multiFrame, T_WC0, nullptr);
-      }
-      for(size_t i = 0; i < detectionThreads.size(); ++i) {
-        detectionThreads[i]->join();
-      }
-    } else {
-      for(size_t im = 0; im < numCameras; ++im) {
-        kinematics::Transformation T_WC = T_WS * (*parameters_.nCameraSystem.T_SC(im));
-        if(!multiFrame->image(im).empty()) {
-          frontend_.detectAndDescribe(im,  multiFrame, T_WC, nullptr);
-        }
-      }
+    }
+    if (multiFrame->hasEvents()) {  // Detection neural network for events does not require threading
+      // Feed all events at once for batched inference
+      frontend_.detectAndDescribeEventStreamBatched(multiFrame, parameters_.output.display_matches);
     }
     if(!frontend_.isInitialized() && multiFrame->numKeypoints() < 15) {
       LOG(WARNING) << "Not enough keypoints (" << multiFrame->numKeypoints()
@@ -671,30 +766,36 @@ bool ThreadedSlam::processFrame() {
   // detection
   if(!ranDetection) {
     TimerSwitchable detectTimer("1 DetectAndDescribe");
-    if(parameters_.frontend.parallelise_detection) {
-      std::vector<std::shared_ptr<std::thread>> detectionThreads;
-      for(size_t im = 1; im < numCameras; ++im) {
-        kinematics::Transformation T_WC = T_WS * (*parameters_.nCameraSystem.T_SC(im));
-        if(!multiFrame->image(im).empty()) {
-          detectionThreads.emplace_back(
-              new std::thread(&Frontend::detectAndDescribe, &frontend_,
-                              im,  multiFrame, T_WC, nullptr));
+    if(multiFrame->hasImages()) {
+      if (parameters_.frontend.parallelise_detection) {
+        std::vector<std::shared_ptr<std::thread>> detectionThreads;
+        for(size_t im = 1; im < numCameras; ++im) {
+          kinematics::Transformation T_WC = T_WS * (*parameters_.nCameraSystem.T_SC(im));
+          if(multiFrame->hasImage(im)) {
+            detectionThreads.emplace_back(
+                new std::thread(&Frontend::detectAndDescribe, &frontend_,
+                                im,  multiFrame, T_WC, nullptr));
+          }
+        }
+        kinematics::Transformation T_WC0 = T_WS * (*parameters_.nCameraSystem.T_SC(0));
+        if(multiFrame->hasImage(0)) {
+          frontend_.detectAndDescribe(0, multiFrame, T_WC0, nullptr);
+        }
+        for(size_t i = 0; i < detectionThreads.size(); ++i) {
+          detectionThreads[i]->join();
+        }
+      } else {
+        for(size_t im = 0; im < numCameras; ++im) {
+          kinematics::Transformation T_WC = T_WS * (*parameters_.nCameraSystem.T_SC(im));
+          if(!multiFrame->image(im).empty()) {
+            frontend_.detectAndDescribe(im,  multiFrame, T_WC, nullptr);
+          }
         }
       }
-      kinematics::Transformation T_WC0 = T_WS * (*parameters_.nCameraSystem.T_SC(0));
-      if(!multiFrame->image(0).empty()) {
-        frontend_.detectAndDescribe(0, multiFrame, T_WC0, nullptr);
-      }
-      for(size_t i = 0; i < detectionThreads.size(); ++i) {
-        detectionThreads[i]->join();
-      }
-    } else {
-      for(size_t im = 0; im < numCameras; ++im) {
-        kinematics::Transformation T_WC = T_WS * (*parameters_.nCameraSystem.T_SC(im));
-        if(!multiFrame->image(im).empty()) {
-          frontend_.detectAndDescribe(im,  multiFrame, T_WC, nullptr);
-        }
-      }
+    }
+    if (multiFrame->hasEvents()) {  // Detection neural network for events does not require threading
+      // Feed all events at once for batched inference
+      frontend_.detectAndDescribeEventStreamBatched(multiFrame, parameters_.output.display_matches);
     }
     if(!frontend_.isInitialized() && multiFrame->numKeypoints() < 15) {
       LOG(WARNING) << "Not enough keypoints (" << multiFrame->numKeypoints()

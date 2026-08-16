@@ -221,6 +221,20 @@ void ViParametersReader::readConfigFile(const std::string& filename) {
     ++camIdx;
   }
 
+  // Check if event camera parameters are required
+  bool haveEventCameras = std::any_of(calibrations.cbegin(), calibrations.cend(),
+                          [](const auto& calib) { return calib.cameraType.isEvent; });
+
+  Eigen::Vector2i sensorResolutionBeforeDownsampling = calibrations[0].sensorResolutionBeforeDownsampling;
+  for (size_t i = 1; i < calibrations.size(); ++i) {
+    OKVIS_ASSERT_NEAR(Exception, sensorResolutionBeforeDownsampling[0],
+      calibrations[i].sensorResolutionBeforeDownsampling[0], 1e-6,
+      "Varying downsampling for different cameras is not implemented");
+    OKVIS_ASSERT_NEAR(Exception, sensorResolutionBeforeDownsampling[1],
+      calibrations[i].sensorResolutionBeforeDownsampling[1], 1e-6,
+      "Varying downsampling for different cameras is not implemented");
+  }
+
   if(file["lidar"].isMap()){
     viParameters_.lidar = okvis::LidarParameters(); 
     if(!getLiDARCalibration(file["lidar"], *viParameters_.lidar)){
@@ -271,6 +285,11 @@ void ViParametersReader::readConfigFile(const std::string& filename) {
   parseEntry(file["camera_parameters"]["online_calibration"], "sigma_alpha_final_ba",
              viParameters_.camera.online_calibration.sigma_alpha_final_ba);
   viParameters_.camera.stereo_indices = sidx;
+  
+  if (haveEventCameras) {
+    parseEntry(file["camera_parameters"], "event_slicing_frequency",
+      viParameters_.camera.event_slicing_frequency);
+  }
 
   //IMU parameters.
   parseEntry(file["imu_parameters"], "use",
@@ -322,6 +341,23 @@ void ViParametersReader::readConfigFile(const std::string& filename) {
              viParameters_.frontend.parallelise_detection);
   parseEntry(file["frontend_parameters"], "num_matching_threads",
              viParameters_.frontend.num_matching_threads);
+  if(haveEventCameras) {
+    parseEntry(file["frontend_parameters"]["superevent"], "detection_threshold",
+      viParameters_.frontend.super_event.detection_threshold);
+    parseEntry(file["frontend_parameters"]["superevent"], "matching_threshold",
+      viParameters_.frontend.super_event.matching_threshold);
+    parseEntry(file["frontend_parameters"]["superevent"], "max_num_keypoints",
+      viParameters_.frontend.super_event.max_num_keypoints);
+    viParameters_.frontend.super_event.resolutionBeforeDownsampling = sensorResolutionBeforeDownsampling;
+  }
+
+  // Optional detection parameters
+  parseOptionalEntry(file["frontend_parameters"], "ransac_min_inlier_ratio",
+    viParameters_.frontend.ransac_min_inlier_ratio);
+  parseOptionalEntry(file["frontend_parameters"]["do_outlier_rejection"], "ransac",
+    viParameters_.frontend.ransac_outlier_rejection);
+  parseOptionalEntry(file["frontend_parameters"]["do_outlier_rejection"], "reprojection",
+    viParameters_.frontend.reprojection_outlier_rejection);
 
   // Parameters regarding the estimator.
   parseEntry(file["estimator_parameters"], "num_keyframes",
@@ -516,6 +552,7 @@ bool ViParametersReader::getCalibrationViaConfig(
       if((std::string)((*it)["cam_model"]) == "pinhole"){
         cv::FileNode T_SC_node = (*it)["T_SC"];
         cv::FileNode imageDimensionNode = (*it)["image_dimension"];
+        cv::FileNode imageDimensionDownsampledNode = (*it)["downsample_image_dimension_to"];  // optional input
         cv::FileNode distortionCoefficientNode = (*it)["distortion_coefficients"];
         cv::FileNode focalLengthNode = (*it)["focal_length"];
         cv::FileNode principalPointNode = (*it)["principal_point"];
@@ -528,7 +565,12 @@ bool ViParametersReader::getCalibrationViaConfig(
                 T_SC_node[12], T_SC_node[13], T_SC_node[14], T_SC_node[15];
         calib.T_SC = kinematics::Transformation(T_SC);
 
-        calib.imageDimension << imageDimensionNode[0], imageDimensionNode[1];
+        calib.sensorResolutionBeforeDownsampling << imageDimensionNode[0], imageDimensionNode[1];
+        if ((*it)["downsample_image_dimension_to"].size() == 2) {
+          calib.imageDimension << imageDimensionDownsampledNode[0], imageDimensionDownsampledNode[1];
+        } else {
+          calib.imageDimension = calib.sensorResolutionBeforeDownsampling;
+        }
         calib.distortionCoefficients.resize(int(distortionCoefficientNode.size()));
         for(int i=0; i<int(distortionCoefficientNode.size()); ++i) {
           calib.distortionCoefficients[i] = distortionCoefficientNode[i];
@@ -563,10 +605,17 @@ bool ViParametersReader::getCalibrationViaConfig(
       // parse additional stuff
       if((*it)["camera_type"].isString()){
         std::string camera_type = std::string((*it)["camera_type"]);
-        if(camera_type.compare(0,4,"gray")==0) {
+        if(camera_type.compare(0,5,"event")==0) {
+          calib.cameraType.isEvent = true;
           calib.cameraType.isColour = false;
-        } else {
-          calib.cameraType.isColour = true;
+        }
+        else {
+          calib.cameraType.isEvent = false;
+          if(camera_type.compare(0,4,"gray")==0) {
+            calib.cameraType.isColour = false;
+          } else {
+            calib.cameraType.isColour = true;
+          }
         }
         if(camera_type.size()>=6){
           if(camera_type.compare(camera_type.size()-6,6,"+depth")==0) {
@@ -596,6 +645,32 @@ bool ViParametersReader::getCalibrationViaConfig(
           } else {
             calib.cameraType.depthType.createVirtual = false;
           }
+        }
+      }
+      if(calib.sensorResolutionBeforeDownsampling[0] != calib.imageDimension[0] ||
+         calib.sensorResolutionBeforeDownsampling[1] != calib.imageDimension[1]){
+        OKVIS_ASSERT_TRUE(Exception, 
+                          calib.sensorResolutionBeforeDownsampling[0] >= calib.imageDimension[0] &&
+                          calib.sensorResolutionBeforeDownsampling[1] >= calib.imageDimension[1],
+                          "Upsampling is not supported. Please ensure that 'downsample_image_dimension_to' "
+                          "<= 'image_dimension'.")
+
+        const int divisor = std::min(calib.sensorResolutionBeforeDownsampling[0] / calib.imageDimension[0],
+                                     calib.sensorResolutionBeforeDownsampling[1] / calib.imageDimension[1]);
+        calib.principalPoint[0] -= static_cast<double>((calib.sensorResolutionBeforeDownsampling[0] 
+                                                      - calib.imageDimension[0] * divisor) / 2);
+        calib.principalPoint[1] -= static_cast<double>((calib.sensorResolutionBeforeDownsampling[1] 
+                                                        - calib.imageDimension[1] * divisor) / 2);
+        calib.principalPoint /= divisor;
+        calib.focalLength[0] /= divisor;
+        calib.focalLength[1] /= divisor;
+        if (calib.cameraType.isEvent && static_cast<int>(divisor) % 2 == 0) {
+          // We keep the pixels closer to the top left
+          calib.principalPoint[0] = calib.principalPoint[0] + 0.5;
+          calib.principalPoint[1] = calib.principalPoint[1] + 0.5;
+        }
+        if (!calib.cameraType.isEvent && calib.cameraType.isUsed) {
+          throw std::runtime_error("Downsampling is only implemented for event cameras");  // TODO: Yannick
         }
       }
       if((*it)["sigma_pixels"].isReal()){

@@ -74,6 +74,17 @@ class ViFrontendInterface {
       const std::vector<cv::KeyPoint> * keypoints) = 0;
 
   /**
+   * @brief Detection and descriptor extraction for all measurements to allow batching.
+   * @param frameOut      Multiframe containing the frames.
+   *                      Resulting keypoints and descriptors are saved in here.
+   * @param prepareVisualization Convert input data into displayable image (e.g. for event cameras)
+   * @return True if successful.
+   */
+  virtual bool detectAndDescribeEventStreamBatched(
+    std::shared_ptr<okvis::MultiFrame> frameOut,
+    bool prepareVisualization=false) = 0;
+      
+  /**
    * @brief Matching as well as initialization of landmarks and state.
    * @param estimator       Estimator.
    * @param params          Configuration parameters.

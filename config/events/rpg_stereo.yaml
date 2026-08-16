@@ -1,0 +1,115 @@
+%YAML:1.0
+cameras:
+     - {T_SC:
+        [  0.99992611, -0.00852504,  0.00866592,  0.00154295, 
+           0.00854067,  0.99996197, -0.00176789,  0.01655392, 
+          -0.00865052,  0.00184177,  0.99996089,  0.04924320, 
+           0.00000000,  0.00000000,  0.00000000,  1.00000000 ],
+        image_dimension: [240, 180],
+        downsample_image_dimension_to: [240, 160],
+        distortion_coefficients: [-0.3367326394292646, 0.11178850939644308, -0.0014005281258491276, -0.00045959441440687044],
+        distortion_type: radialtangential,
+        focal_length: [196.63936292910697, 196.7329768429481],
+        principal_point: [105.06412666477927, 72.47170071387173],
+        cam_model: pinhole,
+        camera_type: event, #gray, rgb, gray+depth, rgb+depth
+        slam_use: okvis} #none, okvis, okvis-depth, okvis-virtual
+
+     - {T_SC:
+        [  0.99947198,  0.03246216, -0.00140242,  0.14956372, 
+          -0.03246333,  0.99947259, -0.00081750,  0.01504009, 
+           0.00137514,  0.00086260,  0.99999868,  0.04676972, 
+           0.00000000,  0.00000000,  0.00000000,  1.00000000 ],
+        image_dimension: [240, 180],
+        downsample_image_dimension_to: [240, 160],
+        distortion_coefficients: [-0.3462937629552321, 0.12772002965572962, -0.00027205054024332645, -0.00019580078540073353],
+        distortion_type: radialtangential,
+        focal_length: [196.42564072599785, 196.56440793223533],
+        principal_point: [110.74517642512458, 88.11310058123058],
+        cam_model: pinhole,
+        camera_type: event, #gray, rgb, gray+depth, rgb+depth
+        slam_use: okvis} #none, okvis, okvis-depth, okvis-virtual
+
+
+# additional camera parameters
+camera_parameters:
+    timestamp_tolerance: 0.001 # [s] stereo frame out-of-sync tolerance
+    sync_cameras: [0, 1] # the cameras that will be synchronised
+    image_delay: -0.004 # [s] timestamp_camera_correct = timestamp_camera - image_delay
+    event_slicing_frequency: 50.0 # Hz, rate to read events
+    online_calibration: # some parameters to set the online
+        do_extrinsics: false # Do we online-calibrate extrinsics?
+        do_extrinsics_final_ba: false # Do we calibrate extrinsics in final BA?
+        sigma_r: 0.01 # T_SCi position prior stdev [m]
+        sigma_alpha: 0.1 # T_SCi orientation prior stdev [rad]
+        sigma_r_final_ba: 0.03 # T_SCi position prior stdev in final BA [m]
+        sigma_alpha_final_ba: 0.3 # T_SCi orientation prior stdev in final BA [rad]
+
+imu_parameters:
+    use: true
+    a_max: 176.0 # acceleration saturation [m/s^2]
+    g_max: 7.8 # gyro saturation [rad/s]
+    sigma_g_c: 20.0e-4 # gyro noise density [rad/s/sqrt(Hz)]
+    sigma_a_c: 20.0e-3 # accelerometer noise density [m/s^2/sqrt(Hz)]
+    sigma_bg: 0.01 # gyro bias prior [rad/s]
+    sigma_ba: 0.1 # accelerometer bias prior [m/s^2]
+    sigma_gw_c: 20.0e-5 # gyro drift noise density [rad/s^s/sqrt(Hz)]
+    sigma_aw_c: 20.0e-3 # accelerometer drift noise density [m/s^2/sqrt(Hz)]
+    g: 9.81007 # Earth's acceleration due to gravity [m/s^2]
+    g0: [ -0.020, 0.010, -0.002 ] # initial gyro bias [rad/s]
+    a0: [ 0., -0.05, -0.09 ] # initial accelerometer bias [m/s^2]
+    s_a: [ 1.0,  1.0, 1.0 ] # scale factor for accelerometer measurements: a_true = s_a * a_meas + b_a
+    # transform Body-Sensor (IMU)
+    T_BS:
+        [1.0000, 0.0000, 0.0000, 0.0000,
+         0.0000, 1.0000, 0.0000, 0.0000,
+         0.0000, 0.0000, 1.0000, 0.0000,
+         0.0000, 0.0000, 0.0000, 1.0000]
+
+# frontend: detection etc.
+frontend_parameters:
+    # for Brisk
+    detection_threshold: 46.0 #42.0 # detection threshold. By default the uniformity radius in pixels
+    absolute_threshold: 5.0 # absolute Harris corner threshold (noise floor)
+    matching_threshold: 60.0 # BRISK descriptor matching threshold
+    octaves: 0 # number of octaves for detection. 0 means single-scale at highest resolution
+    max_num_keypoints: 600 # restrict to a maximum of this many keypoints per image (strongest ones)
+    use_cnn: false # use the CNN (if available) to filter out dynamic content / sky
+    superevent: # only required for event processing
+        detection_threshold: 0.01
+        matching_threshold: 0.2
+        max_num_keypoints: 1000
+    # General
+    keyframe_overlap: 0.7 # minimum field-of-view overlap
+    use_cnn: false # use the CNN (if available) to filter out dynamic content / sky
+    parallelise_detection: false # Run parallel detect & describe.
+    num_matching_threads: 4 # Parallelise matching with this number of threads.
+    ransac_min_inlier_ratio: 0.4 # optional (0.7 by default)
+    do_outlier_rejection:   # optional (all enabled by default)
+        ransac: false       # 3D-2D RANSAC to reject outlier matches
+        reprojection: true  # Reject by reprojection error + re-optimise
+
+# estimator parameters
+estimator_parameters:
+    num_keyframes: 25 # number of keyframes in optimisation window
+    num_loop_closure_frames: 5 # number of loop closure frames in optimisation window
+    num_imu_frames: 3 # number of frames linked by most recent nonlinear IMU error terms
+    do_loop_closures: true #true # whether to do VI-SLAM or VIO
+    do_final_ba: false # Whether to run a full final BA
+    enforce_realtime: false # whether to limit the time budget for optimisation
+    realtime_min_iterations: 6 # minimum number of iterations always performed
+    realtime_max_iterations: 20 # never do more than these, even if not converged
+    realtime_time_limit: 0.03 # time budget for realtime optimisation [s]
+    realtime_num_threads: 5 # number of threads for the realtime optimisation
+    full_graph_iterations: 15 # don't do more than these for the full (background) optimisation
+    full_graph_num_threads: 1 # number of threads for the full (background) optimisation
+    p_dbow: 0.4 # Match threshold for dBoW -- unfortunately this varies with setups.
+    drift_percentage_heuristic: 10.0 # % allowed drift in loop closures rel. to dist. travelled.
+
+# some options for how and what to output
+output_parameters:
+    display_topview: true # Displays top view of the trajectory. Might become slow for long sequences.
+    display_matches: true  # displays debug video and matches. May be slow.
+    display_overhead: false # debug overhead image. Is slow.
+    enable_submapping: false
+

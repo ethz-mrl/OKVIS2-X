@@ -49,10 +49,27 @@ Frame::Frame(const cv::Mat & image,
 void Frame::setImage(const cv::Mat & image)
 {
   //cv::medianBlur(image,image_,3);
+  OKVIS_ASSERT_FALSE(Exception, frameType_ == FrameType::Events, "The frame already holds events.");
+  frameType_ = FrameType::Image;
   image_ = image;
 }
 
-// set the frame image;
+// set the event chunk;
+void Frame::setEventFlag(const bool eventFlag)
+{
+  OKVIS_ASSERT_FALSE(Exception, frameType_ == FrameType::Image, "The frame already holds an image.");
+  frameType_ = FrameType::Events;
+  eventFlag_ = eventFlag;
+}
+
+// set image of event stream for visualization
+void Frame::setEventVisImage(const cv::Mat & image)
+{
+  OKVIS_ASSERT_TRUE(Exception, frameType_ == FrameType::Events, "Trying to set an event visualization in an frame with image.");
+  image_ = image;
+}
+
+// set the depth image;
 void Frame::setDepthImage(const cv::Mat & depthImage)
 {
   depthImage_ = depthImage;
@@ -147,6 +164,10 @@ int Frame::describe()
   extractor_->compute(image_, keypoints_, descriptors_);
 
   // resizing
+  return resizeLandmarksToMatchNumberOfKeypoints();
+}
+
+int Frame::resizeLandmarksToMatchNumberOfKeypoints() {
   landmarkIds_ = std::vector<uint64_t>(keypoints_.size(),0);
   landmarks_ = std::vector<Eigen::Vector4d, Eigen::aligned_allocator<Eigen::Vector4d>>(
         keypoints_.size(), Eigen::Vector4d(0,0,0,0));
@@ -257,16 +278,16 @@ bool Frame::getKeypointSize(size_t keypointIdx, double & keypointSize) const
 
 // access the descriptor -- CAUTION: high-speed version.
 ///        returns nullptr if out of bounds.
-const unsigned char * Frame::keypointDescriptor(size_t keypointIdx) const
+const uint8_t* Frame::keypointDescriptor(size_t keypointIdx) const
 {
 #ifndef NDEBUG
   OKVIS_ASSERT_TRUE(
       Exception,
       keypointIdx < keypoints_.size(),
       "keypointIdx " << keypointIdx << "out of range: keypoints has size "<< keypoints_.size())
-  return descriptors_.data + size_t(descriptors_.cols) * keypointIdx;
+  return descriptors_.data + size_t(descriptors_.cols) * descriptors_.elemSize() * keypointIdx;
 #else
-  return descriptors_.data + size_t(descriptors_.cols) * keypointIdx;
+  return descriptors_.data + size_t(descriptors_.cols) * descriptors_.elemSize() * keypointIdx;
 #endif
 }
 
@@ -372,6 +393,10 @@ void Frame::clearDepthImage() {
 
 size_t Frame::numKeypoints() const {
   return keypoints_.size();
+}
+
+Frame::FrameType Frame::getFrameType() const {
+  return frameType_;
 }
 
 }  // namespace okvis

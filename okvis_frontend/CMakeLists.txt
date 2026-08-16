@@ -18,6 +18,7 @@ endif()
 set(LIB_NAME okvis_frontend)
 add_library(${LIB_NAME}
   include/DBoW2/FBrisk.hpp
+  include/DBoW2/FSuperEvent.hpp
   include/okvis/triangulation/stereo_triangulation.hpp
   include/opengv/absolute_pose/FrameNoncentralAbsoluteAdapter.hpp
   include/opengv/absolute_pose/LoopclosureNoncentralAbsoluteAdapter.hpp
@@ -26,6 +27,7 @@ add_library(${LIB_NAME}
   include/opengv/sac_problems/relative_pose/FrameRelativePoseSacProblem.hpp
   include/opengv/sac_problems/relative_pose/FrameRotationOnlySacProblem.hpp
   src/FBrisk.cpp
+  src/FSuperEvent.cpp
   src/FrameNoncentralAbsoluteAdapter.cpp
   src/FrameRelativeAdapter.cpp
   src/Frontend.cpp
@@ -59,6 +61,10 @@ target_link_libraries(${LIB_NAME}
     ${TORCH_LIBRARIES}
     Ceres::ceres
 )
+if(BUILD_EVENT_SUPPORT)
+  target_link_libraries(${LIB_NAME} PUBLIC superevent::superevent)
+  target_compile_definitions(${LIB_NAME} PUBLIC OKVIS_HAVE_SUPEREVENT)
+endif()
 target_compile_features(${LIB_NAME} PUBLIC cxx_std_${OKVIS_CXX_STANDARD})
 target_compile_options(${LIB_NAME}
   PUBLIC
@@ -79,6 +85,14 @@ add_library(okvis::Frontend ALIAS ${LIB_NAME})
 add_custom_command(TARGET ${LIB_NAME} POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy
           ${CMAKE_CURRENT_SOURCE_DIR}/../resources/small_voc.yml.gz
+          ${CMAKE_CURRENT_BINARY_DIR}/..)
+
+# the DBoW2 pre-built vocabulary for SuperEvent
+file(GLOB VOC_FILES
+          ${CMAKE_CURRENT_SOURCE_DIR}/../resources/se_*_small_voc.yml.gz)
+add_custom_command(TARGET ${LIB_NAME} POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy
+          ${VOC_FILES}
           ${CMAKE_CURRENT_BINARY_DIR}/..)
 
 # and the network

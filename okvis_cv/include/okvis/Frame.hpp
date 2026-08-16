@@ -38,6 +38,8 @@
 #include <okvis/Time.hpp>
 #include <okvis/assert_macros.hpp>
 #include "okvis/cameras/CameraBase.hpp"
+#include <okvis/FrameTypedefs.hpp>
+#include "okvis/Measurements.hpp"
 
 /// \brief okvis Main namespace of this package.
 namespace okvis {
@@ -50,7 +52,12 @@ class Network;
 /// \brief A single camera frame equipped with keypoint detector / extractor.
 class Frame
 {
+  friend class MultiFrame;  ///< needs raw write access to keypoints_/descriptors_ to hand them
+                            ///< as output params to batched external detection/description.
+
  public:
+  enum class FrameType{None, Image, Events};
+
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
   OKVIS_DEFINE_EXCEPTION(Exception, std::runtime_error)
 
@@ -74,7 +81,8 @@ class Frame
 
   /// \brief Copy constructor
   /// @param[in] other The other frame.
-  inline Frame(const Frame& other) : image_(other.image_), depthImage_(other.depthImage_),
+  inline Frame(const Frame& other) : frameType_(other.frameType_), 
+    image_(other.image_), depthImage_(other.depthImage_),
     cameraGeometry_(other.cameraGeometry_), detector_(other.detector_),
     extractor_(other.extractor_), network_(other.network_),
     isClassified_(other.isClassified_.load())
@@ -87,6 +95,14 @@ class Frame
   /// \brief Set the frame image;
   /// @param[in] image The image.
   inline void setImage(const cv::Mat & image);
+
+  /// \brief Set the event flag;
+  /// @param[in] eventFlag Flag that events are available.
+  inline void setEventFlag(const bool eventFlag);  
+
+  /// \brief Set an image visualizing the event stream;
+  /// @param[in] image The event visualization.
+  inline void setEventVisImage(const cv::Mat & image);
 
   /// \brief Set the frame depth image;
   /// @param[in] depthImage The depth image.
@@ -182,7 +198,7 @@ class Frame
   /// \brief Access the descriptor -- CAUTION: high-speed version.
   /// @param[in] keypointIdx The requested keypoint's index.
   /// \return The descriptor data pointer; nullptr if out of bounds.
-  inline const unsigned char * keypointDescriptor(size_t keypointIdx) const;
+  inline const uint8_t* keypointDescriptor(size_t keypointIdx) const;
 
   /// \brief Set the landmark ID.
   /// @param[in] keypointIdx The requested keypoint's index.
@@ -230,7 +246,33 @@ class Frame
   /// \return The number of keypoints.
   inline size_t numKeypoints() const;
 
+  /// \brief Does the frame contain an image?
+  inline bool hasImage() const {return !image_.empty();}
+
+  /// \brief Does the frame contain events (check eventFlag)?
+  inline bool hasEvents() const {return eventFlag_;}
+
+  /// \brief Clear keypoints
+  inline void clearKeypoints() {keypoints_.clear();}
+
+  /// \brief Clear descriptors
+  inline void clearDescriptors() {descriptors_.resize(0);}
+
+  /// \brief Clear landmarks
+  inline void clearLandmarks() {landmarks_.clear();}
+
+  /// \brief Resizes landmarks to match the number of detected keypoints
+  inline int resizeLandmarksToMatchNumberOfKeypoints();
+
+  /// \brief Returns which type of data this frame contains
+  inline FrameType getFrameType() const;
+
+  /// \brief Returns Length of descriptor in bytes
+  inline int getDescriptorByteLength() const {return descriptors_.cols *
+                                                     descriptors_.elemSize();}
+  
  protected:
+  FrameType frameType_{FrameType::None};  ///< Image, Event or None (No data yet)
   cv::Mat image_;  ///< the image as OpenCV's matrix
   cv::Mat depthImage_;  ///< the depth image as OpenCV's matrix
   std::shared_ptr<const cameras::CameraBase> cameraGeometry_;  ///< the camera geometry
@@ -249,6 +291,10 @@ class Frame
   std::vector<Eigen::Vector4d, Eigen::aligned_allocator<Eigen::Vector4d>> landmarks_; ///< pos in C.
   std::vector<bool> landmarkInitialisations_; ///< Store landmark initialisation stati.
   std::atomic_bool isClassified_; ///< Store if classified (yet).
+
+  // For event processing
+  bool eventFlag_{false}; ///< Flag if events are available
+
 };
 
 }  // namespace okvis

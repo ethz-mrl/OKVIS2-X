@@ -37,13 +37,14 @@ namespace okvis {
 /// @brief Struct that contains all the camera calibration information.
 struct CameraCalibration {
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
-  okvis::kinematics::Transformation T_SC;   ///< Transformation from camera to sensor (IMU) frame.
-  Eigen::Vector2i imageDimension;           ///< Image dimension. [pixels]
-  Eigen::VectorXd distortionCoefficients;   ///< Distortion Coefficients.
-  Eigen::Vector2d focalLength;              ///< Focal length.
-  Eigen::Vector2d principalPoint;           ///< Principal point.
-  std::string cameraModel;                  ///< camera model. ('pinhole' 'eucm')
-  Eigen::Vector2d eucmParameters;           ///< alpha, beta eucm parameters
+  okvis::kinematics::Transformation T_SC;               ///< Transformation from camera to sensor (IMU) frame.
+  Eigen::Vector2i imageDimension;                       ///< Image dimension (after downsampling). [pixels]
+  Eigen::Vector2i sensorResolutionBeforeDownsampling;   ///< Image dimension (before downsampling). [pixels]
+  Eigen::VectorXd distortionCoefficients;               ///< Distortion Coefficients.
+  Eigen::Vector2d focalLength;                          ///< Focal length.
+  Eigen::Vector2d principalPoint;                       ///< Principal point.
+  std::string cameraModel;                              ///< camera model. ('pinhole' 'eucm')
+  Eigen::Vector2d eucmParameters;                       ///< alpha, beta eucm parameters
 
   /// \brief Distortion type. ('radialtangential' 'radialtangential8' 'equdistant')
   std::string distortionType;
@@ -64,6 +65,9 @@ struct CameraParameters{
 
   /// \brief Image timestamp error. [s] timestamp_camera_correct = timestamp_camera - image_delay.
   double image_delay;
+
+  /// \brief Rate to read events in Hz
+  double event_slicing_frequency{20};
 
   /**
    * @brief Some parameters to set the online calibrator.
@@ -105,6 +109,16 @@ struct ImuParameters{
 };
 
 /**
+ * @brief Parameters for detection in event stream etc.
+ */
+struct SuperEventParameters {
+  double detection_threshold{0.01};
+  double matching_threshold{0.25};
+  int max_num_keypoints{400};
+  Eigen::Vector2i resolutionBeforeDownsampling{-1, -1};
+};
+
+/**
  * @brief Parameters for detection etc.
  */
 struct FrontendParameters {
@@ -117,6 +131,10 @@ struct FrontendParameters {
   bool use_cnn; ///< Use the CNN (if available) to filter out dynamic content / sky.
   bool parallelise_detection; ///< Run parallel detect & describe.
   int num_matching_threads; ///< Parallelise matching with this number of threads.
+  bool reprojection_outlier_rejection{true}; ///< Second optimization after outlier removal
+  bool ransac_outlier_rejection{true}; ///< Use ransac to remove outliers
+  double ransac_min_inlier_ratio{0.7}; ///< Minimal allowed ration of valid matches
+  SuperEventParameters super_event; ///< Parameters for event-based keypoint detection
 };
 
 /**
@@ -194,7 +212,6 @@ struct ViParameters {
   FrontendParameters frontend; ///< Frontend parameters.
   EstimatorParameters estimator; ///< Estimator parameters.
   OutputParameters output; ///< Output parameters.
-  CameraCalibration rgb;  ///< RGB parameters.
   std::optional<MultisessionParameters> multisession; ///< Multi-session parameters.
 };
 

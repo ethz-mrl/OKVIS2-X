@@ -19,3 +19,6 @@
 [submodule "external/KISS-Matcher"]
 	path = external/KISS-Matcher
 	url = git@github.com:MIT-SPARK/KISS-Matcher.git
+[submodule "external/superevent-runtime"]
+	path = external/superevent-runtime
+	url = git@github.com:ethz-mrl/superevent-runtime.git

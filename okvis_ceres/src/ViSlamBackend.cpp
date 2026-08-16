@@ -270,8 +270,8 @@ double ViSlamBackend::trackingQuality(StateId id) const
   int unionCount = 0;
   int matchedPoints = 0;
   for (size_t im = 0; im < numFrames; ++im) {
-    const int rows = frame->image(im).rows/10;
-    const int cols = frame->image(im).cols/10;
+    const int rows = frame->geometry(im)->imageHeight()/10;
+    const int cols = frame->geometry(im)->imageWidth()/10;  
     const double radius = double(std::min(rows,cols))*kptradius_;
     matchesImg.at(im) = cv::Mat::zeros(rows, cols, CV_8UC1);
     const size_t num = frame->numKeypoints(im);
@@ -2277,10 +2277,12 @@ bool ViSlamBackend::saveMap(std::string path)
         Eigen::Vector3d position = hposition.head<3>()/hposition[3];
         file << position[0] << "," << position[1] << "," << position[2] << ","; // lm 3D pos redund.
         // retrieve descriptor
-        const unsigned char* descriptor =
+        const size_t descByteLen = static_cast<size_t>(
+            multiFrames_.at(state.first)->getDescriptorByteLength(obs.first.cameraIndex));
+        const uint8_t* descriptor =
             multiFrames_.at(state.first)->keypointDescriptor(
               obs.first.cameraIndex, obs.first.keypointIndex);
-        for(size_t i=0; i<48; ++i) {
+        for(size_t i=0; i<descByteLen; ++i) {
           file << std::setfill('0') << std::setw(2) << std::hex << uint32_t(descriptor[i]);
         }
         file.copyfmt(init); // reset formatting
@@ -3082,8 +3084,8 @@ double ViSlamBackend::overlapFraction(const MultiFramePtr frameA,
   for(size_t f=0; f<2; ++f) {
     for (size_t im = 0; im < frames[f]->numFrames(); ++im) {
       if(frames[f]->image(im).empty()) continue;
-      const int rows = frames[f]->image(im).rows/10;
-      const int cols = frames[f]->image(im).cols/10;
+      const int rows = frames[f]->geometry(im)->imageHeight()/10;
+      const int cols = frames[f]->geometry(im)->imageWidth()/10;
       const double radius = double(std::min(rows,cols))*kptradius_;
       detectionsImg[f].at(im) = cv::Mat::zeros(rows, cols, CV_8UC1);
       matchesImg[f].at(im) = cv::Mat::zeros(rows, cols, CV_8UC1);
@@ -3118,8 +3120,8 @@ double ViSlamBackend::overlapFraction(const MultiFramePtr frameA,
       if(frames[f]->image(im).empty()) continue;
       cv::KeyPoint keypoint;
       const size_t num = frames[f]->numKeypoints(im);
-      const int rows = frames[f]->image(im).rows/10;
-      const int cols = frames[f]->image(im).cols/10;
+      const int rows = frames[f]->geometry(im)->imageHeight()/10;
+      const int cols = frames[f]->geometry(im)->imageWidth()/10;
       const double radius = double(std::min(rows,cols))*kptradius_;
       for (size_t k = 0; k < num; ++k) {
         frames[f]->getCvKeypoint(im, k, keypoint);

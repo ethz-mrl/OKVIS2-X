@@ -20,14 +20,23 @@
 #ifndef INCLUDE_OKVIS_FRONTEND_HPP_
 #define INCLUDE_OKVIS_FRONTEND_HPP_
 
+#include <atomic>
 #include <mutex>
+#include <thread>
+
+// DBoW2
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-variable"
+#include <DBoW2/DBoW2.h>
+#pragma GCC diagnostic pop
+#include <DBoW2/FSuperEvent.hpp>
+#include <DBoW2/FBrisk.hpp>
 
 #include <okvis/Component.hpp>
 #include <okvis/ViFrontendInterface.hpp>
 #include <okvis/ViSlamBackend.hpp>
 #include <okvis/assert_macros.hpp>
 #include <okvis/timing/Timer.hpp>
-#include <thread>
 
 /// \brief okvis Main namespace of this package.
 namespace okvis {
@@ -45,7 +54,7 @@ class Frontend : public ViFrontendInterface {
    * @param numCameras Number of cameras in the sensor configuration.
    * @param dBowVocDir The directory containing the DBoW vocabulary.
    */
-  Frontend(size_t numCameras, std::string dBowVocDir);
+  Frontend(size_t numCameras, std::string dBowVocDir, size_t numEventCameras = 0);
   virtual ~Frontend() override;
 
   /**
@@ -78,6 +87,18 @@ class Frontend : public ViFrontendInterface {
                                  std::shared_ptr<okvis::MultiFrame> frameOut,
                                  const okvis::kinematics::Transformation& T_WC,
                                  const std::vector<cv::KeyPoint> * keypoints) override final;
+
+  ///@{
+  /**
+   * @brief Detection and descriptor extraction for batched processing.
+   * @remark This method is not threadsafe.
+   * @param frameOut    Multiframe containing the frames.
+   *                    Resulting keypoints and descriptors are saved in here.
+   * @param prepareVisualization Convert event stream into displayable image
+   * @return True if successful.
+   */
+  virtual bool detectAndDescribeEventStreamBatched(std::shared_ptr<okvis::MultiFrame> frameOut,
+    bool prepareVisualization=false) override final;
 
   /**
    * @brief Matching as well as initialization of landmarks and state.
@@ -160,7 +181,7 @@ class Frontend : public ViFrontendInterface {
   /// @{
 
   /// @brief Get the matching threshold.
-  double getBriskMatchingThreshold() const {
+  float getBriskMatchingThreshold() const {
     return briskMatchingThreshold_;
   }
 
@@ -218,13 +239,33 @@ class Frontend : public ViFrontendInterface {
     initialiseBriskFeatureDetectors();
   }
 
+  /// @brief Set parameters for SuperEvent
+  void setSuperEventParameters(const SuperEventParameters& params) {
+    superEventParameters_ = params;
+    if (numEventCameras_ > 0) {
+      initialiseSuperEvent();
+    }
+  }
+
+#ifdef OKVIS_HAVE_SUPEREVENT
+  /// @brief Get reference of time surface generator so we can pass the events directly there without copying/ sync. processing.
+  superevent::TSGenerator<superevent::SuperEventSettings::TSGenType>& getTsGeneratorRef() const {
+    if (numEventCameras_ > 0) {
+      return eventFeatureDetectorAndDescriptorPtr_->getTsGeneratorRef();
+    }
+    else {
+      throw std::runtime_error("No time surface generator available without event cameras.");
+    }
+  }
+#endif
+
   ///@}
   /// @name Other setters
   /// @{
 
   /// @brief Set the matching threshold.
   void setBriskMatchingThreshold(double threshold) {
-    briskMatchingThreshold_ = threshold;
+    briskMatchingThreshold_ = static_cast<float>(threshold);
   }
 
   /// @brief Set the area overlap threshold under which a new keyframe is inserted.
@@ -232,6 +273,13 @@ class Frontend : public ViFrontendInterface {
     keyframeInsertionOverlapThreshold_ = threshold;
   }
 
+  void setRansacMinInlierRatio(double ransac_min_inlier_ratio) {
+    ransac_threshold_ = ransac_min_inlier_ratio;
+  }
+
+  void setImageDimension(const Eigen::Vector2i dim) {
+    imageDimension_ = dim;
+  }
   /// @}
 
   /// \brief Stop all CNN background threads.
@@ -256,11 +304,21 @@ private:
    * @warning Lock with featureDetectorMutexes_[cameraIndex] when using the descriptor.
    */
   std::vector<std::shared_ptr<cv::DescriptorExtractor> > descriptorExtractors_;
+
+#ifdef OKVIS_HAVE_SUPEREVENT
+  /// \brief Feature descriptor and detector in the event stream 
+  std::shared_ptr<superevent::SuperEvent> eventFeatureDetectorAndDescriptorPtr_;
+#endif
+
   /// Mutexes for feature detectors and descriptors.
   std::vector<std::unique_ptr<std::mutex> > featureDetectorMutexes_;
 
-  bool isInitialized_;        ///< Is the pose initialised?
+  /// Atomic because ThreadedSlam::addLidarMeasurement() reads it from the dataset reader
+  /// thread to decide whether to queue rays, while the processing thread writes it.
+  std::atomic<bool> isInitialized_;        ///< Is the pose initialised?
   const size_t numCameras_;   ///< Number of cameras in the configuration.
+  const size_t numEventCameras_;  ///< Number of event cameras in the configuration.
+  Eigen::Vector2i imageDimension_;           ///< Image dimension. [pixels]
 
   /// @name BRISK detection parameters
   /// @{
@@ -281,7 +339,7 @@ private:
   /// @name BRISK matching parameters
   ///@{
 
-  double briskMatchingThreshold_; ///< The set BRISK matching threshold.
+  float briskMatchingThreshold_; ///< The set BRISK matching threshold.
 
   ///@}
 
@@ -293,6 +351,11 @@ private:
    * @see   doWeNeedANewKeyframe()
    */
   float keyframeInsertionOverlapThreshold_;  //0.55
+
+  ///@}
+  /// @name SuperEventParameters
+  ///@{
+  SuperEventParameters superEventParameters_;
 
   /**
    * @brief Decision whether a new frame should be keyframe or not, based on overlap heuristic.
@@ -339,8 +402,11 @@ private:
 
   /// \brief DBoW for loop closure
   /// https://en.cppreference.com/w/cpp/language/pimpl
-  class DBoW;
-  std::unique_ptr<DBoW> dBow_; ///< DBoW object (PIMPL).
+  class DBowBrisk;
+  class DBowSE;
+
+  std::unique_ptr<DBowBrisk> dBowBrisk_; ///< DBoW object (PIMPL).
+  std::unique_ptr<DBowSE> dBowSE_; ///< DBoW object (PIMPL).
 
   /**
    * @brief Get filtered DBoW query.
@@ -349,9 +415,102 @@ private:
    * @param[out] stateIds Resulting matching (keyframe) pose IDs with corresponding scores.
    * @return Number of matching keyframes.
    */
-  int getFilteredDBoWResult(const std::unique_ptr<DBoW> &dBow,
-                            const std::vector<std::vector<uchar>> &features,
-                            std::vector<std::pair<StateId, double>> &stateIds) const;
+  template <typename DBoWType, typename DescriptorType>
+  int getFilteredDBoWResult(const std::unique_ptr<DBoWType> &dBow,
+                            const std::vector<std::vector<DescriptorType>> &features,
+                            std::vector<std::tuple<StateId, double, bool, bool>> &stateIds) const
+  {
+    // If we merge with existing vector, we need to resort it in the end
+    bool finalSortingRequired = stateIds.size() > 0;
+
+    DBoW2::QueryResults dBoWResult;
+    dBow->database.query(features, dBoWResult, -1); // get all matches
+    DBoW2::QueryResults dBoWResultOrig = dBoWResult;
+    // sort ascending -- we want to match oldest...
+    std::sort(dBoWResult.begin(),
+              dBoWResult.end(),
+              [](const DBoW2::Result &lhs, const DBoW2::Result &rhs) { return lhs.Id < rhs.Id; });
+
+    // nonmax suppression
+    std::set<uint64_t> ids;
+    std::set<uint64_t> suppressedIds;
+    const size_t numKeyframes = dBoWResultOrig.size();
+    int nonmaxRadius = 5;
+    for (size_t f = 0; f < numKeyframes; ++f) {
+      const double score = dBoWResultOrig[f].Score;
+      const uint64_t id = dBoWResultOrig[f].Id;
+      if (id >= dBoWResult.size())
+        continue;
+      if (score < 0.4) {
+        break;
+      }
+      // check suppressed:
+      if (suppressedIds.count(f)) {
+        continue;
+      }
+      // check maximum
+      bool isMax = true;
+      for (int a = std::max(0, int(id) - nonmaxRadius);
+          a <= (std::min(int(numKeyframes-1), int(id) + nonmaxRadius));
+          ++a) {
+        if (dBoWResult[a].Score > score) {
+          isMax = false;
+        }
+      }
+      if (!isMax) {
+        continue;
+      }
+
+      // suppress
+      for (int a = std::max(0, int(id) - nonmaxRadius);
+          a <= (std::min(int(numKeyframes-1), int(id) + nonmaxRadius));
+          ++a) {
+        suppressedIds.insert(a);
+      }
+
+      // use
+      ids.insert(id);
+    }
+
+    for (size_t id : ids) {
+
+      // start with oldest keyframe match
+      const double p = dBoWResult.at(id).Score;
+
+      // get old multiframe
+      uint64_t poseId = dBow->poseIds.at(id);
+
+      if constexpr (std::is_same<DBoWType, DBowBrisk>::value) {
+        // Mark as image match for logging
+        stateIds.push_back(std::make_tuple(StateId(poseId),p,true,false));
+      } else {
+        // Mark as event match for logging
+        static_assert(std::is_same<DBoWType, DBowSE>::value);
+        stateIds.push_back(std::make_tuple(StateId(poseId),p,false,true));
+      }
+    }
+
+    if (finalSortingRequired) {
+      // Sort IDs ascending
+      std::sort(stateIds.begin(), stateIds.end(), [](auto &lhs, auto &rhs)
+          { if (std::get<0>(lhs) != std::get<0>(rhs)) {
+              return std::get<0>(lhs) < std::get<0>(rhs);}
+            // If tie, sort by descending score and set both bools
+            std::get<2>(lhs) = true;
+            std::get<2>(rhs) = true;
+            std::get<3>(rhs) = true;
+            std::get<3>(lhs) = true;
+            return std::get<1>(lhs) < std::get<1>(rhs);
+          });
+      // Combine as union (unique removes second occurence)
+      std::unique(stateIds.begin(), stateIds.end(),
+          [](const auto &lhs, const auto &rhs) {
+            return std::get<0>(lhs) == std::get<0>(rhs);
+          });
+    }
+
+    return stateIds.size();
+  }
 
   /**
    * @brief Verifies a recognised place with 3D2D matching, ransac, and nonlinear pose refinement.
@@ -422,6 +581,7 @@ private:
   /// (re)instantiates feature detectors and descriptor extractors. Used after settings changed or
   /// at startup.
   void initialiseBriskFeatureDetectors();
+  void initialiseSuperEvent();
 
   /// \brief Classification network for keypoints (if enabled).
   std::vector<std::shared_ptr<Network>> networks_;
@@ -482,7 +642,7 @@ private:
       const AlignedMap<LandmarkId, LandmarkToMatch>& landmarksToMatch,
       size_t numKeypoints,
       const MapPoints& pointMap, size_t im, const MultiFramePtr&  multiFrame,
-      std::vector<double>& distances, std::vector<LandmarkId>& lmIds,
+      std::vector<float>& distances, std::vector<LandmarkId>& lmIds,
       AlignedVector<Eigen::Vector4d>& hps_W, std::vector<size_t>& ctrs,
       std::vector<double>& reprErrs) const;
 
@@ -515,7 +675,7 @@ private:
       const AlignedMap<LandmarkId, LandmarkToMatch>& landmarksToMatch,
       size_t numKeypoints,
       const MapPoints& pointMap, size_t im, const MultiFramePtr&  multiFrame,
-      std::vector<double>& distances, std::vector<LandmarkId>& lmIds,
+      std::vector<float>& distances, std::vector<LandmarkId>& lmIds,
       AlignedVector<Eigen::Vector4d>& hps_W, std::vector<size_t>& ctrs) const;
 
   /// \brief Draw loop-closured landmarks onto the images.
@@ -527,8 +687,10 @@ private:
   std::map<StateId,std::vector<std::thread*>> cnnThreads_;
 
   AlignedVector<Component> components_; ///< Loaded other components.
-  std::vector<std::unique_ptr<DBoW>> componentDBows_; ///< Corresponding DBoWs for place recogn.
+  std::vector<std::unique_ptr<DBowBrisk>> componentDBowsBrisk_; ///< Corresponding DBoWs for place recogn. (frames)
+  std::vector<std::unique_ptr<DBowSE>> componentDBowsSE_; ///< Corresponding DBoWs for place recogn. (events)
   std::vector<bool> componentsFixed_; ///< Which ones of the other comp's are to be treated fixed.
+  float ransac_threshold_{0.7}; ///< Ransac threshold for matching
 };
 
 }  // namespace okvis

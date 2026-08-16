@@ -95,6 +95,20 @@ class ThreadedSlam : public ViInterface {
                          const std::map<size_t, cv::Mat> & depthImages
                          = std::map<size_t, cv::Mat>()) override final;
 
+  /// \name Add measurements to the algorithm
+  /// \{
+  /**
+   * \brief              Add a set of new events.
+   * \param stamp        The event timestamp.
+   * \param eventFlags   Flag to indicate there are events available.
+   * \return             Returns true normally. False, if previous one not processed yet.
+   */
+  virtual bool addEvents(const okvis::Time & stamp,
+    const std::map<size_t, bool> & eventFlags,
+    const std::map<size_t, cv::Mat> & images = std::map<size_t, cv::Mat>(),
+    const std::map<size_t, cv::Mat> & depthImages = std::map<size_t, cv::Mat>()
+   ) override final;
+
   /**
    * \brief          Add an IMU measurement.
    * \param stamp    The measurement timestamp.
@@ -248,6 +262,13 @@ class ThreadedSlam : public ViInterface {
   void setAlignmentPublishCallback(const AlignmentPublishCallback& alignPublishCallback){
       alignmentPublishCallback_ = alignPublishCallback;
   }
+
+#ifdef OKVIS_HAVE_SUPEREVENT
+  /// \brief Set Reference to Time Surface Generator in SuperEvent (only for event-SLAM)
+  superevent::TSGenerator<superevent::SuperEventSettings::TSGenType>& getTsGeneratorRef() const {
+    return frontend_.getTsGeneratorRef();
+  }
+#endif
  /// \}
 
 private:

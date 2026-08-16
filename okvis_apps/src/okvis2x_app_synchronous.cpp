@@ -28,6 +28,7 @@
 #include <Eigen/Core>
 #include <opencv2/highgui/highgui.hpp>
 
+#include <okvis/assert_macros.hpp>
 #include <okvis/XDatasetReader.hpp>
 #include <okvis/ViParametersReader.hpp>
 #include <okvis/ThreadedSlam.hpp>
@@ -37,11 +38,13 @@
 #include <okvis/MultisessionSlam.hpp>
 #endif
 
+OKVIS_DEFINE_EXCEPTION(Exception, std::runtime_error)
+
 int main(int argc, char **argv)
 {
 
   // argv[1] --> okvis config
-  // argv[2] --> mapping config file
+  // argv[2] --> mapping config file (only required if submapping enabled)
   // argv[3] --> dataset path
   // argv[4] --> (optional) save directory
 
@@ -60,59 +63,104 @@ int main(int argc, char **argv)
     LOG(INFO) << "OMP_NUM_THREADS is set to: " << env_p;
   }
 
-  // read configuration file
+  // read okvis configuration file
   std::string configFilename(argv[1]);
-  std::string seConfigFilename(argv[2]);
   okvis::ViParametersReader viParametersReader(configFilename);
   okvis::ViParameters parameters;
   viParametersReader.getParameters(parameters);
-  se::SubMapConfig submapConfig(seConfigFilename);
+
+  // read mapping config file
+  bool haveSeConfig = boost::filesystem::path(argv[2]).extension() == ".yaml";
+  if (parameters.output.enable_submapping) {
+    OKVIS_ASSERT_TRUE(Exception, haveSeConfig,
+      "Submapping is enabled, but no mapping config is provided.")
+  }
+  std::string seConfigFilename = "";
+  se::SubMapConfig submapConfig;
   okvis::SupereightMapType::Config mapConfig;
-  mapConfig.readYaml(seConfigFilename);
   okvis::SupereightMapType::DataType::Config dataConfig;
-  dataConfig.readYaml(seConfigFilename);
+  if (haveSeConfig) {
+    seConfigFilename = argv[2];
+    submapConfig = se::SubMapConfig(seConfigFilename);
+    mapConfig.readYaml(seConfigFilename);
+    dataConfig.readYaml(seConfigFilename);
+  }
   const bool isDepth = parameters.lidar ? false : true;
   const bool isLidar = !isDepth;
   const bool isSubmapping = parameters.output.enable_submapping;
   bool isRgb = false;
+  std::set<size_t> eventCameraIdxs;
+  std::set<size_t> frameCameraIdxs;
   for(size_t i = 0; i < parameters.nCameraSystem.numCameras(); i++) {
     if(parameters.nCameraSystem.cameraType(i).isColour) {
       isRgb = true;
       LOG(INFO) << "RGB camera detected at camera id " << i;
     }
+    if(parameters.nCameraSystem.cameraType(i).isEvent) {
+      if(parameters.nCameraSystem.cameraType(i).isUsed) {
+        eventCameraIdxs.insert(i);
+        LOG(INFO) << "Event camera detected at camera id " << i;
+      }
+      else {
+        LOG(INFO) << "Event camera at camera id " << i << " is not used for SLAM and will be ignored";
+      }
+    }
+    else if(!parameters.nCameraSystem.cameraType(i).depthType.isDepthCamera) {
+      frameCameraIdxs.insert(i);
+    }
   }
+  const bool isEvent = !eventCameraIdxs.empty();
+#ifndef OKVIS_HAVE_SUPEREVENT
+  if (isEvent) {
+    LOG(ERROR) << "Event cameras are configured, but okvis was built without event support "
+                  "(re-configure with -DBUILD_EVENT_SUPPORT=ON).";
+    return EXIT_FAILURE;
+  }
+#endif
 
-  // dataset reader
-  std::string path(argv[3]);
-  std::shared_ptr<okvis::XDatasetReader> datasetReader;
+  // dataset path
+  std::string path(argv[2 + size_t(haveSeConfig)]);
   okvis::Duration deltaT(0.0); // time tolerance to callbacks
-  if (isSubmapping) {
-    datasetReader.reset(new okvis::XDatasetReader(path, deltaT, parameters, isLidar, false, isDepth, isRgb));
-  }
-  else {
-    datasetReader.reset(new okvis::XDatasetReader(path, deltaT, parameters, false, false, false));
-  }
-  
 
   // also check DBoW2 vocabulary
   boost::filesystem::path executable(argv[0]);
   std::string dBowVocDir = executable.remove_filename().string();
-  std::ifstream infile(dBowVocDir+"/small_voc.yml.gz");
-  if(!infile.good()) {
-    LOG(ERROR) << "The dbow file is not valid: " 
-      << dBowVocDir << "/small_voc.yml.gz";
-    return EXIT_FAILURE;
+  if (!frameCameraIdxs.empty()) {
+    // Load brisk dbow
+    std::ifstream infile(dBowVocDir+"/small_voc.yml.gz");
+    if(!infile.good()) {
+      LOG(ERROR) << "The dbow file is not valid: "
+        << dBowVocDir << "/small_voc.yml.gz";
+      return EXIT_FAILURE;
+    }
+  }
+  if (isEvent) {
+    // Load SuperEvent dbow
+    std::ifstream infile(dBowVocDir+"/se_fp32_small_voc.yml.gz");
+    if(!infile.good()) {
+      LOG(WARNING) << "SuperEvent DBoW2 vocaublary " << dBowVocDir
+                   << "/se_fp32_small_voc.yml.gz for SuperEvent with float descriptors not found.";
+    }
+    infile.close();
+
+    infile.open(dBowVocDir+"/se_int8_small_voc.yml.gz");
+    if(!infile.good()) {
+      LOG(WARNING) << "SuperEvent DBoW2 vocaublary " << dBowVocDir
+                   << "/se_int8_small_voc.yml.gz for SuperEvent with int8 descriptors not found.";
+    }
   }
 
   // Output Folder
   std::string savePath;
-  if(argc == 4) {
-    savePath = path;
-  }
-  else if(argc == 5){
-    savePath = std::string(argv[4]);
+  if (argc == 5 ||
+     (argc == 4 && !haveSeConfig)) {
+    savePath = std::string(argv[3 + size_t(haveSeConfig)]);
     submapConfig.resultsDirectory = savePath;
   }
+  else if(argc == 4 ||
+         (argc == 3 && !haveSeConfig)) {
+    savePath = path;
+  } 
   else {
     LOG(ERROR) << "Usesage: ./" << argv[0] << 
       "[config-okvis2.yaml] [config-se2.yaml] [input-directory] (optional)[output-directory]";
@@ -123,6 +171,19 @@ int main(int argc, char **argv)
   std::shared_ptr<okvis::ThreadedSlam> estimator(nullptr);
   estimator.reset(new okvis::ThreadedSlam(parameters, dBowVocDir, submapConfig));
   estimator->setBlocking(true);
+
+  // dataset reader: created after the estimator, since event cameras are sliced into the estimator's time surface
+  // generator
+  std::shared_ptr<okvis::XDatasetReader> datasetReader;
+  const bool useLidar = isSubmapping && isLidar;
+  const bool useDepth = isSubmapping && isDepth;
+  const bool useRgb = isSubmapping && isRgb;
+#ifdef OKVIS_HAVE_SUPEREVENT
+  datasetReader.reset(new okvis::XDatasetReader(path, deltaT, parameters, useLidar, false, useDepth, useRgb,
+                                               isEvent ? &estimator->getTsGeneratorRef() : nullptr));
+#else
+  datasetReader.reset(new okvis::XDatasetReader(path, deltaT, parameters, useLidar, false, useDepth, useRgb));
+#endif
 
   // Setup the submapping interface
   std::shared_ptr<okvis::SubmappingInterface> seInterface(nullptr);
@@ -218,6 +279,11 @@ int main(int argc, char **argv)
   datasetReader->setImagesCallback(
           std::bind(&okvis::ThreadedSlam::addImages, estimator, std::placeholders::_1,
                     std::placeholders::_2, std::placeholders::_3));
+  if (isEvent) {
+    datasetReader->setEventsCallback(
+            std::bind(&okvis::ThreadedSlam::addEvents, estimator, std::placeholders::_1,
+                      std::placeholders::_2, std::placeholders::_3, std::placeholders::_4));
+  }
 
   if(parameters.gps){
       if((*parameters.gps).type == "cartesian"){

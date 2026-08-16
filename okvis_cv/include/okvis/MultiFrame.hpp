@@ -25,6 +25,10 @@
 #include <okvis/Frame.hpp>
 #include <okvis/cameras/NCameraSystem.hpp>
 
+#ifdef OKVIS_HAVE_SUPEREVENT
+#include <superevent/superevent.hpp>
+#endif
+
 /// \brief okvis Main namespace of this package.
 namespace okvis {
 
@@ -99,6 +103,11 @@ class MultiFrame
   /// @param[in] image The image.
   inline void setImage(size_t cameraIdx, const cv::Mat & image);
 
+  /// \brief Set the events;
+  /// @param[in] cameraIdx The camera index that recorded the events.
+  /// @param[in] eventFlag Flag that events are available.
+  inline void setEventFlag(size_t cameraIdx, const bool eventFlag);
+
   /// \brief Set the frame depth image;
   /// @param[in] cameraIdx The camera index that took the image.
   /// @param[in] depthImage The depth image.
@@ -163,6 +172,16 @@ class MultiFrame
   /// \return the number of detected points.
   inline int describe(size_t cameraIdx);
 
+#ifdef OKVIS_HAVE_SUPEREVENT
+  /// \brief Process event stream to detect and describe its keypoints batched for all cameras
+  /// @param eventDetectorAndDescriptorPtr Shared pointer to Keypoint detector and descriptor for event stream
+  /// @param prepareVisualization Convert event stream into displayable image (causes overhead)
+  /// \return the number of detected points.
+  inline void detectAndDescribeEventStreamBatched(
+    std::shared_ptr<superevent::SuperEvent> eventDetectorAndDescriptorPtr,
+    bool prepareVisualization=false);
+#endif
+
   /// \brief Compute the back projections. Caching them should speed up things like repeated
   /// triangulations.
   /// @param[in] cameraIdx The camera index.
@@ -225,7 +244,7 @@ class MultiFrame
   /// @param[in] cameraIdx The camera index.
   /// @param[in] keypointIdx The requested keypoint's index.
   /// \return The descriptor data pointer; nullptr if out of bounds.
-  inline const unsigned char * keypointDescriptor(size_t cameraIdx,
+  inline const uint8_t* keypointDescriptor(size_t cameraIdx,
                                                   size_t keypointIdx) const;
 
   /// \brief Set the landmark ID
@@ -309,6 +328,24 @@ class MultiFrame
   {
     return cameraSystem_.hasOverlap(cameraIndexSeenBy, cameraIndex);
   }
+
+  /// \brief Does the frame contain an image?
+  inline bool hasImage(size_t cameraIdx) const {return frames_[cameraIdx].hasImage();}
+
+  /// \brief Does the frame contain events?
+  inline bool hasEvents(size_t cameraIdx) const {return frames_[cameraIdx].hasEvents();}
+
+  /// \brief Does any frame contain an image?
+  inline bool hasImages() const;
+
+  /// \brief Does any frame contain events?
+  inline bool hasEvents() const;
+
+  /// \brief Get frame type of specific frame
+  inline Frame::FrameType getFrameType(size_t cameraIdx) const {return frames_[cameraIdx].getFrameType();}
+
+  /// \brief Returns Length of descriptor in bytes
+  inline int getDescriptorByteLength(size_t cameraIdx) const {return frames_[cameraIdx].getDescriptorByteLength();}
 
  protected:
   okvis::Time timestamp_;  ///< the frame timestamp

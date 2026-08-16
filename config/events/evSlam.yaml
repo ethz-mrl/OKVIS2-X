@@ -1,0 +1,138 @@
+%YAML:1.0
+cameras:
+     - {T_SC:
+        [ 0.99997387, -0.00716553, -0.00095916, 0.00126136,
+        0.00717212, 0.99994938, 0.00705615, -0.01590390,
+        0.00090855, -0.00706284, 0.99997465, 0.01790915,
+        0.00000000, 0.00000000, 0.00000000, 1.00000000 ],
+        image_dimension: [640, 480],
+        distortion_coefficients: [0.03363443711669938, -0.046237102612126595, -0.00013760389998625398, 0.0001582064761022624],
+        distortion_type: radialtangential,
+        focal_length: [431.98375640237305, 431.61793148581944],
+        principal_point: [319.64858384305677, 242.9093226796089],
+        cam_model: pinhole,
+        camera_type: event, #gray, rgb, gray+depth, rgb+depth
+        slam_use: okvis} #none, okvis, okvis-depth, okvis-virtual
+
+     - {T_SC:
+        [ 0.99995064, 0.00968948, 0.00219690, 0.10113873,
+        -0.00971272, 0.99989422, 0.01082690, -0.01575751,
+        -0.00209176, -0.01084770, 0.99993897, 0.01820830,
+        0.00000000, 0.00000000, 0.00000000, 1.00000000 ],
+        image_dimension: [640, 480],
+        distortion_coefficients: [0.03489680360661392, -0.04626184280037257, -0.0006249969979224832, 0.00021284166290209595],
+        distortion_type: radialtangential,
+        focal_length: [431.29903878669205, 431.03520998831567],
+        principal_point: [321.58191680543376, 239.50194351242976],
+        cam_model: pinhole,
+        camera_type: event, #gray, rgb, gray+depth, rgb+depth
+        slam_use: okvis} #none, okvis, okvis-depth, okvis-virtual
+
+     - {T_SC:
+        [ 0.99995105, -0.00896367, 0.00418894, 0.03300886,
+        0.00856338, 0.99613721, 0.08739182, -0.05268926,
+        -0.00495611, -0.08735167, 0.99616521, 0.01574341,
+        0.00000000, 0.00000000, 0.00000000, 1.00000000 ],
+        image_dimension: [640, 480],
+        distortion_coefficients: [0.0026034123320291527, -0.002332071841308305, 0.0001431477363575199, 0.0007041038978385435],
+        distortion_type: radialtangential,
+        focal_length: [384.5515697786576, 384.56105163825515],
+        principal_point: [323.32103625559404, 238.32189804435572],
+        cam_model: pinhole,
+        camera_type: gray, #gray, rgb, gray+depth, rgb+depth
+        slam_use: okvis} #none, okvis, okvis-depth, okvis-virtual
+
+     - {T_SC:
+        [ 0.99995839, -0.00902209, 0.00134827, 0.08307582,
+        0.00886785, 0.99605617, 0.08828059, -0.05227660,
+        -0.00213943, -0.08826496, 0.99609473, 0.01572438,
+        0.00000000, 0.00000000, 0.00000000, 1.00000000 ],
+        image_dimension: [640, 480],
+        distortion_coefficients: [0.002104065129446822, -0.0018113668421525148, 0.00013278853007963216, 0.0002893848866038226],
+        distortion_type: radialtangential,
+        focal_length: [384.6416380635139, 384.7143079861267],
+        principal_point: [323.2243236300271, 238.9264357776804],
+        cam_model: pinhole,
+        camera_type: gray, #gray, rgb, gray+depth, rgb+depth
+        slam_use: okvis} #none, okvis, okvis-depth, okvis-virtual
+
+# additional camera parameters
+camera_parameters:
+    timestamp_tolerance: 0.001 # [s] stereo frame out-of-sync tolerance
+    sync_cameras: [0, 1, 2, 3] # the cameras that will be synchronised
+    image_delay: 0.0 # [s] timestamp_camera_correct = timestamp_camera - image_delay
+    event_slicing_frequency: 50.0 # Hz, rate to read events
+    online_calibration: # some parameters to set the online
+        do_extrinsics: false # Do we online-calibrate extrinsics?
+        do_extrinsics_final_ba: true # Do we calibrate extrinsics in final BA?
+        sigma_r: 0.003 # T_SCi position prior stdev [m]
+        sigma_alpha: 0.03 # T_SCi orientation prior stdev [rad]
+        sigma_r_final_ba: 0.01 # T_SCi position prior stdev in final BA [m]
+        sigma_alpha_final_ba: 0.1 # T_SCi orientation prior stdev in final BA [rad]
+
+imu_parameters: # euroc
+    use: true
+    a_max: 160.0 # acceleration saturation [m/s^2]
+    g_max: 10.0 # gyro saturation [rad/s]
+    sigma_g_c: 0.00278 # gyro noise density [rad/s/sqrt(Hz)]
+    sigma_bg: 0.03 # gyro bias prior [rad/s]
+    sigma_a_c: 0.0252 # accelerometer noise density [m/s^2/sqrt(Hz)]
+    sigma_ba: 0.1 # accelerometer bias prior [m/s^2]
+    sigma_gw_c: 0.0008 # gyro drift noise density [rad/s^s/sqrt(Hz)]
+    sigma_aw_c: 0.04 # accelerometer drift noise density [m/s^2/sqrt(Hz)]
+    g: 9.80766 # Earth's acceleration due to gravity [m/s^2]
+    g0: [ 0.0, 0.0, 0.0 ] # initial gyro bias [rad/s]
+    a0: [ 0.0, 0.0, 0.0 ] # initial accelerometer bias [m/s^2]
+    s_a: [ 1.0,  1.0, 1.0 ] # scale factor for accelerometer measurements: a_true = s_a * a_meas + b_a
+    # transform Body-Sensor (IMU)
+    T_BS:
+        [1.0000, 0.0000, 0.0000, 0.0000,
+         0.0000, 1.0000, 0.0000, 0.0000,
+         0.0000, 0.0000, 1.0000, 0.0000,
+         0.0000, 0.0000, 0.0000, 1.0000]
+
+# frontend: detection etc.
+frontend_parameters:
+    # for Brisk
+    detection_threshold: 38.0 #42.0 # detection threshold. By default the uniformity radius in pixels
+    absolute_threshold: 150.0 # absolute Harris corner threshold (noise floor)
+    matching_threshold: 60.0 # BRISK descriptor matching threshold
+    octaves: 0 # number of octaves for detection. 0 means single-scale at highest resolution
+    max_num_keypoints: 700 # restrict to a maximum of this many keypoints per image (strongest ones)
+    use_cnn: false # use the CNN (if available) to filter out dynamic content / sky
+    superevent: # only required for event processing
+        detection_threshold: 0.015
+        matching_threshold: 0.25
+        max_num_keypoints: 300
+    # General
+    keyframe_overlap: 0.60 # minimum field-of-view overlap
+    parallelise_detection: true # Run parallel detect & describe.
+    num_matching_threads: 4 # Parallelise matching with this number of threads.
+    ransac_min_inlier_ratio: 0.5 # optional (0.7 by default)
+    do_outlier_rejection:   # optional (all enabled by default)
+        ransac: false       # 3D-2D RANSAC to reject outlier matches
+        reprojection: true  # Reject by reprojection error + re-optimise
+
+# estimator parameters
+estimator_parameters:
+    num_keyframes: 5 # number of keyframes in optimisation window
+    num_loop_closure_frames: 3 # number of loop closure frames in optimisation window
+    num_imu_frames: 3 # number of frames linked by most recent nonlinear IMU error terms
+    do_loop_closures: true # whether to do VI-SLAM or VIO
+    do_final_ba: true # Whether to run a full final BA
+    enforce_realtime: false # whether to limit the time budget for optimisation
+    realtime_min_iterations: 3 # minimum number of iterations always performed
+    realtime_max_iterations: 10 # never do more than these, even if not converged
+    realtime_time_limit: 0.035 # time budget for realtime optimisation [s]
+    realtime_num_threads: 3 # number of threads for the realtime optimisation
+    full_graph_iterations: 15 # don't do more than these for the full (background) optimisation
+    full_graph_num_threads: 3 # number of threads for the full (background) optimisation
+    p_dbow: 0.4 # Match threshold for dBoW -- unfortunately this varies with setups.
+    drift_percentage_heuristic: 10.0 # % allowed drift in loop closures rel. to dist. travelled.
+
+# some options for how and what to output
+output_parameters:
+    display_topview: true # Displays top view of the trajectory. Might become slow for long sequences.
+    display_matches: true  # displays debug video and matches. May be slow.
+    display_overhead: false # debug overhead image. Is slow.
+    enable_submapping: false

@@ -24,6 +24,9 @@
 /// \brief okvis Main namespace of this package.
 namespace okvis {
 
+/// \brief Descriptor length
+static constexpr int kFrameDescriptorSizeInBytes{48};
+
 /// \brief Class containing a SLAM run.
 class Component
 {

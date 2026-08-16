@@ -19,6 +19,8 @@
 
 #include <atomic>
 #include <fstream>
+#include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <thread>
@@ -26,6 +28,11 @@
 #include <filesystem>
 
 #include <glog/logging.h>
+
+#ifdef OKVIS_HAVE_SUPEREVENT
+#include <superevent/superevent.hpp>
+#include <superevent/event_loaders.hpp>
+#endif
 
 #include <okvis/FrameTypedefs.hpp>
 #include <okvis/Measurements.hpp>
@@ -38,13 +45,24 @@ namespace okvis {
 /**
  * @brief Reader class acting like a VI sensor.
  *
- * XDatasetReader streams image (gray, RGB, depth), IMU, lidar and GPS data from their respective sources to their
- * corresponding callbacks in ascending order of their timestamps. The cameras listed in
+ * XDatasetReader streams image (gray, RGB, depth), event, IMU, lidar and GPS data from their respective sources to
+ * their corresponding callbacks in ascending order of their timestamps. The cameras listed in
  * camera_parameters.sync_cameras are synchronized using a sync buffer and delivered together in a single callback
- * invocation; this set must contain all cameras used for SLAM. Frames of all other cameras are delivered individually.
+ * invocation; this set must contain all frame cameras used for SLAM. Frames of all other cameras are delivered
+ * individually.
  *
  * The estimator only processes a frame once the IMU covers it by imuTemporalOverlap and blocks the reader until then,
  * so the IMU is streamed up to frame + imu_lookahead first, across IMU dropouts if need be.
+ * Since the estimator only processes a slice once the IMU covers it by imuTemporalOverlap, while the reader cannot
+ * stream any IMU afterwards (the next batchUpdate() blocks until the frontend consumed the previous time surface), the
+ * IMU is streamed up to slice + imu_lookahead before a slice is delivered, across IMU dropouts if need be.
+ *
+ * Event cameras (nCameraSystem.cameraType(i).isEvent) are read through the superevent event loaders instead of a
+ * cam<i>/data.csv, and are sliced at camera_parameters.event_slicing_frequency. Event cameras that are not used for
+ * SLAM (slam_use: none) are not read at all, since the estimator would discard their slices: at every slice time all events up to
+ * that time are fed to the time surface generator and the events callback is invoked. Event cameras are always
+ * synchronised with each other; frames of synchronised frame cameras falling into a slice interval are delivered
+ * together with that slice, i.e. through the events callback as well.
  *
  * @warning Make sure to use this in combination with synchronous processing, as there is no throttling of the reading
  * process.
@@ -54,6 +72,11 @@ class XDatasetReader : public DatasetReaderBase {
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
   OKVIS_DEFINE_EXCEPTION(Exception, std::runtime_error)
 
+#ifdef OKVIS_HAVE_SUPEREVENT
+  /// @brief The time surface generator events are fed into.
+  using TsGenerator = superevent::TSGenerator<superevent::SuperEventSettings::TSGenType>;
+#endif
+
   /// @brief Disallow default construction.
   XDatasetReader() = delete;
 
@@ -62,9 +85,14 @@ class XDatasetReader : public DatasetReaderBase {
   /// @param deltaT Duration [s] to skip in the beginning.
   /// @param parameters ViParameters in the OKVIS2
   /// @param useLidar flag if Lidar is used
+  /// @param ts_generator The time surface generator events are fed into; required if event cameras are configured.
   XDatasetReader(const std::filesystem::path& path, const Duration& deltaT = Duration(0.0),
                  ViParameters parameters = ViParameters(), bool use_lidar = false, bool use_stereo_network = false,
-                 bool use_depth = false, bool use_rgb = false);
+                 bool use_depth = false, bool use_rgb = false
+#ifdef OKVIS_HAVE_SUPEREVENT
+                 , TsGenerator* ts_generator = nullptr
+#endif
+  );
 
   /// @brief Destructor: stops streaming.
   virtual ~XDatasetReader();
@@ -118,12 +146,21 @@ class XDatasetReader : public DatasetReaderBase {
   std::ifstream gps_file_;   /**< Gps csv file. */
   std::ifstream lidar_file_; /**< LiDAR csv file */
 
+  char imu_delimiter_{','};   /**< Field delimiter of the IMU file, auto-detected from the first data line. */
+  char gps_delimiter_{','};   /**< Field delimiter of the GPS file, auto-detected from the first data line. */
+  char lidar_delimiter_{','}; /**< Field delimiter of the LiDAR file, auto-detected from the first data line. */
+
+  int64_t imu_t2ns_factor_{1L};       /**< Factor converting IMU file timestamps to nanoseconds. */
+  okvis::Time imu_first_timestamp_{}; /**< Timestamp of the first IMU measurement in the dataset. */
+  int64_t imu_reference_ns_{0L};      /**< Latest known timestamp [ns] of another modality, to infer the IMU unit. */
+
   std::atomic_bool gps_flag_;     /**< Flag specifying if gps data is available / used. */
   std::atomic_bool lidar_flag_;   /**< Flag if lidar is used */
   std::atomic_bool network_flag_; /**< Flag if depth (from stereo network) is used */
   std::atomic_bool depth_flag_;   /**< Flag if depth (from RGBD) is used */
   std::atomic_bool rgb_flag_;     /**< Flag specifying if RGB data is used */
   std::atomic_bool imu_flag_;     /**< Flag specifying if imu data is used */
+  std::atomic_bool event_flag_;   /**< Flag specifying if event data is used */
 
   std::string gps_data_type_; /**< GPS data type: "cartesian" | "geodetic" | "geodetic-leica" */
 
@@ -139,7 +176,12 @@ class XDatasetReader : public DatasetReaderBase {
   CamIdx num_cams_ = std::numeric_limits<CamIdx>::max();      /**< number of cameras */
   CamIdx depth_cam_idx_ = std::numeric_limits<CamIdx>::max(); /**< camera index of depth camera */
   CamIdx rgb_cam_idx_ = std::numeric_limits<CamIdx>::max();   /**< camera index of RGB camera */
-  std::set<CamIdx> sync_cams_;                                /**< set of camera indices that need to be synced */
+  std::set<CamIdx> sync_cams_;   /**< set of frame camera indices that need to be synced */
+  std::set<CamIdx> event_cams_;      /**< set of all event camera indices; these have no cam<i>/data.csv */
+  std::set<CamIdx> used_event_cams_; /**< the event cameras used for SLAM, i.e. the ones being streamed */
+
+  /// @brief Whether the camera provides frames read from cam<i>/data.csv (as opposed to events).
+  bool isFrameCam(CamIdx cam_idx) const { return event_cams_.count(cam_idx) == 0; }
 
   template <class DataType>
   struct Timestamped {
@@ -190,13 +232,70 @@ class XDatasetReader : public DatasetReaderBase {
   std::vector<decltype(all_image_names_)::value_type::const_iterator>
       image_iterators_{}; /**< iterators over image data by camera */
 
-  okvis::Duration imu_lookahead_{0.0}; /**< duration the IMU has to cover a frame before it is delivered */
+  /// @brief Tag of the timer measuring the event reading; registered before the processing thread starts, since
+  /// registering a timer concurrently with the timing output is not thread safe.
+  static constexpr const char* event_reading_timer_tag_ = "0.1 Event reading";
+
+  okvis::Duration imu_lookahead_{0.0}; /**< duration the IMU has to cover a frame or event slice before it is delivered */
   okvis::Time last_imu_timestamp_{};   /**< timestamp of the IMU measurement streamed last */
+
+  double event_slicing_frequency_{0.0};   /**< rate [Hz] at which the event stream is sliced */
+  int64_t event_slice_increment_us_{0L};  /**< duration [us] between two event slices */
+  int64_t next_event_slice_us_{0L};       /**< time [us] of the next event slice to stream */
+  int64_t event_start_time_us_{0L};       /**< time [us] of the first event slice */
+  int64_t event_end_time_us_{0L};         /**< time [us] the event streams end (0 if unknown) */
+  std::set<CamIdx> raw_event_cams_;       /**< event cameras read from Prophesee .raw recordings */
+  std::map<CamIdx, Timestamped<ImageData>>
+      pending_frames_{}; /**< synced frames waiting to be streamed with the next event slice */
+
+#ifdef OKVIS_HAVE_SUPEREVENT
+  TsGenerator* ts_generator_{nullptr}; /**< the time surface generator events are fed into (not owned) */
+  std::map<CamIdx, std::unique_ptr<superevent::EventLoaderInterface>> event_loaders_; /**< event loaders by camera */
+#endif
+
+  /// @brief Information about an opened csv file.
+  struct CsvInfo {
+    size_t num_data_lines{0};      /**< number of lines holding data (i.e. excluding the header) */
+    char delimiter{','};           /**< the field delimiter used */
+    double first_timestamp{0.0};   /**< first field of the first data line */
+    double last_timestamp{0.0};    /**< first field of the last data line */
+  };
+
+  /**
+   * @brief Open a csv file and position it at its first data line.
+   *
+   * Skips an arbitrary number of leading header lines (i.e. lines not starting with a digit) and detects the field
+   * delimiter (',' or ' ') from the first data line.
+   */
+  CsvInfo openCsvFile(const std::filesystem::path& file_path, std::ifstream& file) const;
+
+  /**
+   * @brief Infer the factor converting the IMU file's timestamps into nanoseconds.
+   *
+   * The unit is inferred from the magnitude ratio between an IMU timestamp and a reference timestamp [ns] of another
+   * modality. Falls back to nanoseconds if no reference is available.
+   */
+  int64_t inferImuT2NsFactor(double imu_timestamp, int64_t reference_ns) const;
+
+  /// @brief Convert a timestamp field of the IMU file into nanoseconds.
+  uint64_t imuTimestampToNSec(const std::string& field) const {
+    if (imu_t2ns_factor_ == 1L) {
+      return static_cast<uint64_t>(std::stoll(field));  // avoid the precision loss of a floating point conversion
+    }
+    return static_cast<uint64_t>(std::stold(field) * static_cast<long double>(imu_t2ns_factor_));
+  }
 
   CamIdx findDepthCamIdx(const ViParameters&);
   CamIdx findRgbCamIdx(const ViParameters&);
 
   bool abortStreaming();
+
+  bool openImuFile();
+  bool openGpsFile();
+  bool openLidarFile();
+  bool openDepthFiles();
+  bool openImageFiles();
+  bool openEventStreams();
 
   bool readNextImageData(CamIdx);
   bool readNextDepthData();
@@ -207,6 +306,9 @@ class XDatasetReader : public DatasetReaderBase {
   bool readNextGpsData();
 
   bool initNextData();
+
+  /// @brief Timestamp of the next event slice.
+  okvis::Time nextEventSliceTimestamp() const;
 
   /**
    * @brief Get next timestamp
@@ -227,6 +329,14 @@ class XDatasetReader : public DatasetReaderBase {
   void processNextImuData();
   void processNextLidarData();
   void processNextGpsData();
+
+  /**
+   * @brief Feed all events up to the next slice time to the time surface generator and stream the slice.
+   *
+   * Frames of synchronised frame cameras buffered in pending_frames_ are streamed along with the slice.
+   * @return False, if an event stream is depleted (streaming aborted).
+   */
+  bool processNextEventSlice();
 };
 
 }  // namespace okvis

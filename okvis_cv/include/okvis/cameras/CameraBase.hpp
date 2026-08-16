@@ -55,6 +55,8 @@ class CameraBase
   inline CameraBase()
       : imageWidth_(0),
         imageHeight_(0),
+        imageWidthBeforeDownsampling_(0),
+        imageHeightBeforeDownsampling_(0),
         id_(0)
   {
   }
@@ -63,6 +65,8 @@ class CameraBase
   inline CameraBase(int imageWidth, int imageHeight, uint64_t id = 0)
         : imageWidth_(imageWidth),
           imageHeight_(imageHeight),
+          imageWidthBeforeDownsampling_(imageWidth_),
+          imageHeightBeforeDownsampling_(imageHeight_),
           id_(id)
   {
   }
@@ -121,6 +125,28 @@ class CameraBase
   inline uint32_t imageHeight() const
   {
     return imageHeight_;
+  }
+
+  /// \brief Get the width of the image in pixels before the downsampling operation.
+  inline uint32_t getImageWidthBeforeDownsampling() const
+  {
+    return imageWidthBeforeDownsampling_;
+  }
+  /// \brief Get the height of the image in pixels before the downsampling operation.
+  inline uint32_t getImageHeightBeforeDownsampling() const
+  {
+    return imageHeightBeforeDownsampling_;
+  }
+
+  /// \brief Set the width of the image in pixels before the downsampling operation.
+  inline void setImageWidthBeforeDownsampling(const uint32_t width_in)
+  {
+    imageWidthBeforeDownsampling_ = width_in;
+  }
+  /// \brief Set the height of the image in pixels before the downsampling operation.
+  inline void setImageHeightBeforeDownsampling(const uint32_t height_in)
+  {
+    imageHeightBeforeDownsampling_ = height_in;
   }
 
   /// \brief obtain all intrinsics
@@ -342,6 +368,8 @@ class CameraBase
 
   int imageWidth_;  ///< image width in pixels
   int imageHeight_;  ///< image height in pixels
+  int imageWidthBeforeDownsampling_;  ///< image width in pixels before downsampling operation
+  int imageHeightBeforeDownsampling_;  ///< image height in pixels before downsampling operation
 
   uint64_t id_;  ///< an Id
 

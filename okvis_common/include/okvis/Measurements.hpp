@@ -144,6 +144,7 @@ struct CameraData {
   cv::Mat image;  ///< Image.
   cv::Mat depthImage;  ///< Image.
   cv::Mat sigmaImage; ///< 1-sigma image.
+  bool eventFlag{false}; ///< Is there associated event data?
   std::vector<cv::KeyPoint> keypoints; ///< Keypoints if available.
   std::map<std::string, DeepLearningImageData> deep_learning_data;
   bool deliversKeypoints; ///< Are the keypoints delivered too?

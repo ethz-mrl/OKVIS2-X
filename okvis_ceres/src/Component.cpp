@@ -228,8 +228,8 @@ bool Component::load(const std::string &path)
           // Get descriptor
           std::string descriptorstring;
           line_ss >> descriptorstring;
-          cv::Mat descriptor(1, 48, CV_8UC1);
-          for (int col = 0; col < 48; ++col) {
+          cv::Mat descriptor(1, kFrameDescriptorSizeInBytes, CV_8UC1);
+          for (int col = 0; col < kFrameDescriptorSizeInBytes; ++col) {
             uint32_t byte;
             std::stringstream(descriptorstring.substr(2 * col, 2)) >> std::hex >> byte;
             descriptor.at<uchar>(0, col) = byte;
@@ -238,9 +238,9 @@ bool Component::load(const std::string &path)
         } else {
           // assemble and insert into multiframe
           multiFrame->resetKeypoints(cameraIdx, keypoints);
-          cv::Mat allDescriptors(keypoints.size(), 48, CV_8UC1);
+          cv::Mat allDescriptors(keypoints.size(), kFrameDescriptorSizeInBytes, CV_8UC1);
           for (uint64_t k = 0; k < keypoints.size(); ++k) {
-            std::memcpy(allDescriptors.data + 48 * k, descriptors.at(k).data, 48);
+            std::memcpy(allDescriptors.data + kFrameDescriptorSizeInBytes * k, descriptors.at(k).data, kFrameDescriptorSizeInBytes);
           }
           multiFrame->resetDescriptors(cameraIdx, allDescriptors);
           multiFrame->computeBackProjections(cameraIdx);
@@ -432,7 +432,7 @@ bool Component::save(const std::string &path)
         file << "FRAME:KEYPOINT " << id.value() << " " << i << " " << cvKeypoint.pt.x << " ";
         file << cvKeypoint.pt.y << " " << cvKeypoint.size << " BRISK2 ";
         const unsigned char *descriptor = multiFrames_.at(id)->keypointDescriptor(i, k);
-        for (size_t i = 0; i < 48; ++i) {
+        for (size_t i = 0; i < kFrameDescriptorSizeInBytes; ++i) {
           file << std::setfill('0') << std::setw(2) << std::hex << uint32_t(descriptor[i]);
         }
         file.copyfmt(init); // reset formatting

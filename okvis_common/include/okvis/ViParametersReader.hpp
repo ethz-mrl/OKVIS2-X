@@ -28,6 +28,8 @@
 #pragma GCC diagnostic pop
 #include <opencv2/calib3d.hpp>
 
+#include <glog/logging.h>
+
 #include <okvis/assert_macros.hpp>
 #include <okvis/Parameters.hpp>
 #include <okvis/cameras/NCameraSystem.hpp>
@@ -75,24 +77,6 @@ class ViParametersReader{
   }
 
  protected:
-
-  /// @brief Struct that contains all the camera calibration information.
-  struct CameraCalibration {
-    EIGEN_MAKE_ALIGNED_OPERATOR_NEW
-    okvis::kinematics::Transformation T_SC;   ///< Transformation from camera to sensor (IMU) frame.
-    Eigen::Vector2i imageDimension;           ///< Image dimension. [pixels]
-    Eigen::VectorXd distortionCoefficients;   ///< Distortion Coefficients.
-    Eigen::Vector2d focalLength;              ///< Focal length.
-    Eigen::Vector2d principalPoint;           ///< Principal point.
-    std::string cameraModel;                  ///< camera model. ('pinhole' 'eucm')
-    Eigen::Vector2d eucmParameters;           ///< alpha, beta eucm parameters
-
-    /// \brief Distortion type. ('radialtangential' 'radialtangential8' 'equdistant')
-    std::string distortionType;
-
-    cameras::NCameraSystem::CameraType cameraType; ///< Some additional info about the camera.
-  };
-
   /// \brief Parse yaml file entry.
   /// @param[in] file The yaml file node.
   /// @param[in] name The variable name to be read.
@@ -128,6 +112,22 @@ class ViParametersReader{
   /// @param[in] name The variable name to be read.
   /// @param[out] readValue The read variable value.
   static void parseEntry(const cv::FileNode &file, std::string name, std::string& readValue);
+
+  /// \brief Parse optional yaml file entry.
+  /// @param[in] file The yaml file node.
+  /// @param[in] name The variable name to be read.
+  /// @param[out] readValue The read variable value. If the name is not found in the config, the existing value is kept.
+  template <typename T>
+  static void parseOptionalEntry(const cv::FileNode &file, std::string name, T& readValue) {
+    try {
+      parseEntry(file, name, readValue);
+    }
+    catch (Exception const&) {
+      LOG(INFO) << "Could not find optional parameter " << name
+                << " in config. Its default value " << readValue
+                << " is used.";
+    }
+  }
 
   bool readConfigFile_; ///< If readConfigFile() has been called at least once this is true.
   okvis::ViParameters viParameters_;   ///< The parameters.

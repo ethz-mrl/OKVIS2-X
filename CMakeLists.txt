@@ -19,17 +19,42 @@ option (BUILD_ROS2
 option (HAVE_LIBREALSENSE
         "Use realsense as part of okvis" ON)
 option (USE_NN
-        "Use keypoint classification as part of okvis, requires torch" ON)
+        "Build deep-learning components, requires torch" ON)
 option (USE_GPU
-        "Use keypoint classification with GPU inference, requires torch with Cuda" OFF)
+        "Use GPU for neural network inference, requires torch with Cuda" OFF)
 option (DO_TIMING
         "Enable timing" ON)
 option (BUILD_SHARED_LIBS
         "Whether to build okvis as a shared library" OFF)
 option (USE_COLIDMAP
         "Whether to build okvis supportin colour and object's id 'for language based OKVIS' or regular one" ON)
+option (BUILD_MULTISESSION
+        "Whether to build KISS-Matcher for multi-session SLAM" OFF)
+option (BUILD_EVENT_SUPPORT
+        "Wheather to build superevent-runtime library for event processing (e.g., AERO-VIS)" OFF)
 
-option (BUILD_MULTISESSION "Whether to build KISS-Matcher for multi-session SLAM" OFF)
+# Reject/ warn for specific combinations (only for event-processing)
+if(BUILD_EVENT_SUPPORT)
+  if(NOT USE_NN)
+    message(FATAL_ERROR "Event-based keypoint detection is deep-learning based, so -DUSE_NN=ON is required.")
+  endif()
+  if(NOT USE_GPU)
+    message(WARNING "Event-based keypoint detection might be slow without GPU support. Enable with -DUSE_GPU=ON. Also, SuperLitE is not supported on CPU, so performance optimizations are disabled.")
+    set(USE_SUPERLITE OFF)
+  endif()
+  if(DO_TIMING)
+    if(NOT SUPEREVENT_TIMING)
+      message(STATUS "For performance reasons, detailed superevent-runtime timings are disabled. Enable with -DSUPEREVENT_TIMING=OKVIS")
+    endif()
+    if(SUPEREVENT_TIMING STREQUAL "BUILTIN")
+      message(WARNING "Using the built-in timer of superevent-runtime. It is recommended to use the okvis timing interface instead, enable with -DSUPEREVENT_TIMING=OKVIS")
+    endif()
+  endif()
+  if(USE_COLIDMAP)
+    set(USE_COLIDMAP OFF)
+    message(WARNING "Mesh coloring is not supported for event cameras, disabling.")
+  endif()
+endif()
 
 set(OKVIS_CXX_STANDARD 17)
 set(OKVIS_PUBLIC_CXX_FLAGS)
@@ -485,7 +510,34 @@ if(BUILD_APPS)
       SRL::Supereight2
       SRL::Projection
     )
-  endif()               
+  endif()   
+  
+  # OKIVS real event camera
+  if(BUILD_EVENT_SUPPORT AND HAVE_OPENEB)
+    find_package(MetavisionSDK COMPONENTS core stream REQUIRED)
+    add_executable(aero_vis_app okvis_apps/src/aero_vis_app.cpp)
+    target_include_directories(aero_vis_app
+    PRIVATE
+      ${TORCH_INCLUDE_DIRS}
+    )
+    target_link_libraries(aero_vis_app
+    PRIVATE
+      ${TORCH_LIBRARIES}
+    PUBLIC 
+      ${OpenCV_LIBS}
+      MetavisionSDK::core
+      MetavisionSDK::stream
+      okvis::MultisensorProcessing
+
+    )
+    target_compile_options(aero_vis_app
+      PUBLIC
+        ${OKVIS_PUBLIC_CXX_FLAGS}
+      PRIVATE
+        ${OKVIS_PRIVATE_CXX_FLAGS}
+    )
+    install(TARGETS aero_vis_app EXPORT okvisTargets RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  endif()
 endif()
 
 # ros2

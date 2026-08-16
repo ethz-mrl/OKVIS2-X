@@ -80,6 +80,36 @@ if(USE_COLIDMAP)
   target_compile_definitions(${LIB_NAME} PUBLIC OKVIS_COLIDMAP)
 endif()
 
+if(BUILD_EVENT_SUPPORT)
+  # XDatasetReader reads recorded event streams through superevent::event_loaders, which also
+  # brings in the HDF5/Metavision backends of whichever loaders were enabled. Both targets are
+  # linked transitively (plain signature), since XDatasetReader.hpp is a public header that
+  # includes superevent/event_loaders.hpp when built with event support.
+  target_sources(${LIB_NAME} PRIVATE
+    include/okvis/ImuStreamer.hpp
+    src/ImuStreamer.cpp
+  )
+  target_link_libraries(${LIB_NAME}
+    superevent::superevent
+    superevent::event_loaders
+  )
+  if(HAVE_OPENEB)
+    # The live event camera streamer talks to Prophesee cameras directly: the SDK stream API for
+    # the synchronised slicer and HAL for the bias/trigger/ROI/ERC facilities.
+    find_package(MetavisionSDK REQUIRED COMPONENTS core stream)
+    find_package(MetavisionHAL REQUIRED)
+    target_sources(${LIB_NAME} PRIVATE
+      include/okvis/EventStreamer.hpp
+      src/EventStreamer.cpp
+    )
+    target_link_libraries(${LIB_NAME}
+      MetavisionSDK::core
+      MetavisionSDK::stream
+      Metavision::HAL
+    )
+  endif()
+endif()
+
 if(HAVE_LIBREALSENSE)
   find_package(realsense2 REQUIRED)
   target_sources(${LIB_NAME}

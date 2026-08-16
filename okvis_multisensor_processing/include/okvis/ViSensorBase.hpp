@@ -27,6 +27,7 @@
 #include <okvis/assert_macros.hpp>
 #include <okvis/Time.hpp>
 #include <okvis/FrameTypedefs.hpp>
+#include <okvis/Measurements.hpp>
 
 
 /// \brief okvis Main namespace of this package.
@@ -40,6 +41,13 @@ public:
         bool(const okvis::Time &,
              const std::map<size_t, cv::Mat> &,
              const std::map<size_t, cv::Mat> &)> ImageCallback;
+
+  /// \brief Callback for receiving events.
+  typedef std::function<
+        bool(const okvis::Time &,
+             const std::map<size_t, bool> &,
+             const std::map<size_t, cv::Mat> &,
+             const std::map<size_t, cv::Mat> &)> EventCallback;
 
   /// \brief Callback for receiving IMU measurements.
   typedef std::function<
@@ -64,6 +72,12 @@ public:
   /// @param imagesCallback The images callback to register.
   virtual void setImagesCallback(const ImageCallback& imagesCallback) final {
     imagesCallbacks_.push_back(imagesCallback);
+  }
+
+  /// @brief Set the event callback: can register multiple, will be executed in the order added.
+  /// @param eventsCallback The events callback to register.
+  virtual void setEventsCallback(const EventCallback& eventsCallback) final {
+    eventsCallbacks_.push_back(eventsCallback);
   }
 
   /// @brief Set IMU callback: can register multiple, will be executed in the order added.
@@ -106,6 +120,7 @@ public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 protected:
   AlignedVector<ImageCallback> imagesCallbacks_; ///< The registered images callbacks.
+  AlignedVector<EventCallback> eventsCallbacks_; ///< The registered event callbacks.
   AlignedVector<ImuCallback> imuCallbacks_; ///< The registered IMU callbacks.
   GpsCallback gpsCallback_; ///< The registered GPS callback. // ToDo: rename to cartesian
   GeodeticGpsCallback geodeticGpsCallback_; ///< The registered (geodetic) GPS callback.

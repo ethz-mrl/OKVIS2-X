@@ -63,6 +63,7 @@ class NCameraSystem
     EIGEN_MAKE_ALIGNED_OPERATOR_NEW
     CameraType(){} ///< Default constructor.
     bool isColour = true; ///< Set true for RGB8, false for mono8.
+    bool isEvent = false; ///< Set true for event camera
     bool isUsed = true; ///< Set false if not in use for okvis.
     bool isUsedMapping = false; ///< Set true if the camera will also be used for mapping 
     /// \brief Helper struct to specify the depth camera type.
@@ -76,6 +77,7 @@ class NCameraSystem
       bool needRectify = false; ///< Is rectification needed for stereo network?
     };
     DepthType depthType; ///< Depth camera type.
+    Eigen::Vector2i sensor_resolution_before_downsampling; ///< Input camera resolution which is later downsampled
   };
 
   /// \brief Append with a single camera.
@@ -99,9 +101,13 @@ class NCameraSystem
                                std::shared_ptr<const okvis::kinematics::Transformation> T_SC,
                                std::shared_ptr<const cameras::CameraBase> cameraGeometry);
 
-  /// \brief Obtatin the number of cameras currently added.
+  /// \brief Obtatin the total number of cameras currently added.
   /// @return The number of cameras.
   inline size_t numCameras() const;
+
+  /// \brief Obtatin the number of event cameras currently added.
+  /// @return The number of event cameras.
+  inline size_t numEventCameras() const;
 
   /// \brief Obtatin the number of cameras currently added.
   /// @return The number of cameras.
