@@ -297,10 +297,14 @@ void Okvis2xNetworkNode::init_ros() {
 #endif
 
   re_publisher_ = std::make_unique<okvis::RePublisher>(node, parameters_,
-                                                       processor_.get());
+                                                       &processor_->estimator());
+  re_publisher_->setTimestampedImagesCallback(
+      std::bind(&okvis::Processor::addImages, processor_.get(),
+                std::placeholders::_1, std::placeholders::_2));
 
-  realsense_->setImuCallback(std::bind(&okvis::Processor::addImuMeasurement,
-                                       processor_.get(), std::placeholders::_1,
+  realsense_->setImuCallback(std::bind(&okvis::ViInterface::addImuMeasurement,
+                                       &processor_->estimator(),
+                                       std::placeholders::_1,
                                        std::placeholders::_2,
                                        std::placeholders::_3));
   realsense_->setImuCallback(
@@ -345,16 +349,21 @@ void Okvis2xNetworkNode::init_ros() {
 #else
 #if defined(OKVIS_LANGUAGE_NETWORK_PROCESSOR)
   subscriber_ = std::make_shared<okvis::Subscriber>(
-      node, processor_.get(), publisher_.get(), parameters_,
+      node, &processor_->estimator(), publisher_.get(), parameters_,
       &processor_->se_interface_, true, false, depth_sync_threshold_,
       infrared_sync_threshold_);
 #elif defined(OKVIS_STEREO_NETWORK_PROCESSOR) || \
     defined(OKVIS_DFUSION_NETWORK_PROCESSOR)
   subscriber_ = std::make_shared<okvis::Subscriber>(
-      node, processor_.get(), publisher_.get(), parameters_,
+      node, &processor_->estimator(), publisher_.get(), parameters_,
       &processor_->se_interface_, false, false, depth_sync_threshold_,
       infrared_sync_threshold_);
 #endif
+  if (subscriber_) {
+    subscriber_->setTimestampedImagesCallback(
+        std::bind(&okvis::Processor::addImages, processor_.get(),
+                  std::placeholders::_1, std::placeholders::_2));
+  }
 #endif
 
   publisher_->setBodyTransform(parameters_.imu.T_BS);

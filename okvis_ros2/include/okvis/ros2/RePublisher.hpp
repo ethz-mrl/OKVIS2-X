@@ -45,6 +45,12 @@ public:
   typedef std::function<
           bool(std::map<size_t, std::vector<okvis::CameraMeasurement>>& frames)> DepthImageCallback;
 
+  /// \brief Callback receiving synchronised images with one timestamp per camera.
+  typedef std::function<
+          bool(const std::map<size_t, std::pair<okvis::Time, cv::Mat>>& images,
+               const std::map<size_t, std::pair<okvis::Time, cv::Mat>>& depthImages)>
+      TimestampedImagesCallback;
+
   /**
    * \brief              Constructor with node and number of cameras.
    * \param node         ROS2 node.
@@ -139,11 +145,21 @@ public:
   void setMappingCallback(const RePublisher::DepthImageCallback & depthImageCallback) {
     depthImageCallback_ = depthImageCallback;
   }
-                              
+
+  /// \brief Route synchronised images to this callback instead of to
+  ///        ViInterface::addImages(), which allows passing a timestamp per camera rather than
+  ///        one per frame.
+  /// \note Must be set before images start arriving.
+  void setTimestampedImagesCallback(const RePublisher::TimestampedImagesCallback & callback) {
+    timestampedImagesCallback_ = callback;
+  }
+
 private:
 
   std::shared_ptr<rclcpp::Node> node_; ///< The node.
-  ViInterface* estimator_;
+  ViInterface* estimator_ = nullptr; ///< The estimator (optional).
+  /// \brief If set, images go here rather than to estimator_->addImages().
+  TimestampedImagesCallback timestampedImagesCallback_;
 
   size_t numCams_ = 0; ///< Number of cameras.
   std::set<size_t> slamCamIdx_; ///< Set of cam indices used for estimator.

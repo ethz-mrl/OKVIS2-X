@@ -21,10 +21,10 @@ Processor::Processor(okvis::ViParameters& parameters,
                     const okvis::SupereightMapType::Config &mapConfig,
                     const SupereightMapType::DataType::Config &dataConfig,
                     const se::SubMapConfig &submapConfig)
-: 
-  deepLearningProcessor_(dlProcessor),
+:
+  se_interface_(mapConfig, dataConfig, submapConfig, parameters),
   slam_(parameters, dBowDir, submapConfig),
-  se_interface_(mapConfig, dataConfig, submapConfig, parameters) {
+  deepLearningProcessor_(dlProcessor) {
 
   // Connect the SLAM optimized graph callback to supereight.
   slam_.setOptimisedGraphCallback(std::bind(
@@ -158,19 +158,5 @@ bool Processor::addImages(const std::map<size_t, std::pair<okvis::Time, cv::Mat>
   }
   return slamSuccess;
 }
-
-bool Processor::addImuMeasurement(const okvis::Time &stamp, const Eigen::Vector3d &alpha, const Eigen::Vector3d &omega) {
-  return slam_.addImuMeasurement(stamp, alpha, omega);
-}
-
-bool Processor::addLidarMeasurement(const okvis::Time & stamp,
-                                    const Eigen::Vector3d & rayMeasurement) {
-  return slam_.addLidarMeasurement(stamp, rayMeasurement);
-}
-
-bool Processor::addDepthMeasurement(const okvis::Time &stamp,
-                                    const cv::Mat &depthImage,
-                                    const std::optional<cv::Mat> &sigmaImage) {
-  return slam_.addDepthMeasurement(stamp, depthImage);}
 
 }

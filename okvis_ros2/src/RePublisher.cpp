@@ -17,9 +17,6 @@
  */
 
 #include <okvis/ros2/RePublisher.hpp>
-#ifdef OKVIS_USE_NN
-#include <okvis/Processor.hpp>
-#endif
 #include <sensor_msgs/image_encodings.hpp>
 #define OKVIS_THRESHOLD_SYNC 0.05 // in seconds
 
@@ -286,20 +283,12 @@ bool RePublisher::addImages(const okvis::Time & stamp,
     }
   }
 
-  if(estimator_ && !estimatorImages.empty()) {
-    #ifdef OKVIS_USE_NN
-    okvis::Processor* casted_processor = dynamic_cast<okvis::Processor*>(estimator_);
-    if (casted_processor) {
-      if(!casted_processor->addImages(estimatorImages, estimatorDepthImages)){
-        success = false;
-      }
-    }
-    else {
+  if(!estimatorImages.empty()) {
+    if(timestampedImagesCallback_) {
+      success = timestampedImagesCallback_(estimatorImages, estimatorDepthImages);
+    } else if(estimator_) {
       success = addSyncedImages(estimatorImages, estimatorDepthImages);
     }
-    #else
-      success = addSyncedImages(estimatorImages, estimatorDepthImages);
-    #endif
   }
 
   addDepthMeasurement(estimatorImages, estimatorDepthImages);

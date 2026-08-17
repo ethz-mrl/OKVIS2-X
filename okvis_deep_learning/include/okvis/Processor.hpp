@@ -27,9 +27,12 @@
 
 namespace okvis {
 
-class Processor: public ::okvis::ViInterface {
+/// \brief Facade around a ThreadedSlam estimator, a SubmappingInterface and a
+///        DeepLearningProcessor.
+class Processor {
 
 public:
+  EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
   /**
    * \brief Constructor.
@@ -55,24 +58,17 @@ public:
   void finish();
 
   /// \brief Indicats whether the add functions block. This only supports blocking.
-  virtual void setBlocking(bool blocking) final;
+  void setBlocking(bool blocking);
 
   void setT_BS(const okvis::kinematics::Transformation& T_BS);
 
   /// \brief Runs main processing iteration, call in your main loop.
   bool processFrame();
 
-  /// \name Add measurements to the algorithm.
-  /**
-   * \brief              Add a set of new image.
-   * \param stamp        The image timestamp.
-   * \param images       The images.
-   * \return             Returns true normally. False, if the previous one has not been processed yet.
-   */
-  virtual bool addImages(const okvis::Time& /*stamp*/,
-                         const std::map<size_t, cv::Mat> & /*images*/,
-                         const std::map<size_t, cv::Mat> & /*depthImages*/
-                         = std::map<size_t, cv::Mat>()) final {return false;}
+  /// \brief The underlying estimator, for consumers that expect a plain ViInterface.
+  /// \note Images must not be added through this: use Processor::addImages(), which also feeds
+  ///       the deep learning processor.
+  okvis::ViInterface& estimator() {return slam_;}
 
   /// \name Add measurements to the algorithm.
   /**
@@ -85,36 +81,8 @@ public:
                  const std::map<size_t, std::pair<okvis::Time, cv::Mat>> & depthImages
                          = std::map<size_t, std::pair<okvis::Time, cv::Mat>>());
 
-  /**
-   * \brief          Add an IMU measurement.
-   * \param stamp    The measurement timestamp.
-   * \param alpha    The acceleration measured at this time.
-   * \param omega    The angular velocity measured at this time.
-   * \return Returns true normally. False if the previous one has not been processed yet.
-   */
-  virtual bool addImuMeasurement(const okvis::Time & stamp,
-                                 const Eigen::Vector3d & alpha,
-                                 const Eigen::Vector3d & omega) final;
-
-  /**
-   * \brief          Add a LiDAR measurement.
-   * \param stamp    The measurement timestamp.
-   * \param rayMeasurement The ray measurement (cartesian coordinates).
-   * \return Returns true normally. False if the previous one has not been processed yet.
-   */
-  virtual bool addLidarMeasurement(const okvis::Time & stamp,
-                                   const Eigen::Vector3d & rayMeasurement) final;
-
-  /**
-   * @brief Adds a depth image image to the measurement Queue
-   * @param[in] stamp The timestamp
-   * @param[in] depthImage The depth image
-   * 
-   * @return True if successful
-  */
-  virtual bool addDepthMeasurement(const okvis::Time &stamp,
-                                   const cv::Mat &depthImage,
-                                   const std::optional<cv::Mat> &sigmaImage = std::nullopt) final;
+  /// \note All other measurements (IMU, LiDAR, depth) go straight to estimator(): only images
+  ///       need to pass through here to reach the deep learning processor as well.
 
   /// @brief Set function that handles submaps visualization (blocks version).
   void setSubmapCallback(const okvis::submapCallback &callback);

@@ -24,10 +24,6 @@
 
 #include <cmath>
 
-#ifdef OKVIS_USE_NN
-#include <okvis/Processor.hpp>
-#endif
-
 /// \brief okvis Main namespace of this package.
 namespace okvis {
 
@@ -274,11 +270,11 @@ void Subscriber::synchronizeData() {
     // note: ordered old to new
     std::vector<uint64_t> syncedTimes(numCameras, 0);
     uint64_t depthSyncedTime; //Assume that there is only one depth image (currently supported by the submapping interface)
-    std::map<uint64_t, cv::Mat> images;
-    std::map<uint64_t, cv::Mat> depthImages;
+    std::map<size_t, cv::Mat> images;
+    std::map<size_t, cv::Mat> depthImages;
 
-    std::map<uint64_t, std::pair<okvis::Time, cv::Mat>> timestampedImages;
-    std::map<uint64_t, std::pair<okvis::Time, cv::Mat>> timestampedDepthImages;
+    std::map<size_t, std::pair<okvis::Time, cv::Mat>> timestampedImages;
+    std::map<size_t, std::pair<okvis::Time, cv::Mat>> timestampedDepthImages;
 
     okvis::Time tcheck;
     tcheck.fromNSec(time);
@@ -336,25 +332,17 @@ void Subscriber::synchronizeData() {
         continue;
       }
 
-      bool isProcessor = false;
-      #ifdef OKVIS_USE_NN
-      okvis::Processor* casted_processor = dynamic_cast<okvis::Processor*>(viInterface_);
-      if (casted_processor) {
-        isProcessor = true;
-        if(!casted_processor->addImages(timestampedImages, timestampedDepthImages)) {
-          LOG(WARNING) << "Frame not added to Processor at t="<< timestampedImages.at(0).first;
+      if(timestampedImagesCallback_) {
+        if(!timestampedImagesCallback_(timestampedImages, timestampedDepthImages)) {
+          LOG(WARNING) << "Frame not added at t="<< timestampedImages.at(0).first;
         }
       }
       else if(!viInterface_->addImages(tcheck, images, depthImages)) {
         LOG(WARNING) << "Frame not added at t="<< tcheck;
       }
-      #else
-      if(!viInterface_->addImages(tcheck, images, depthImages)) {
-        LOG(WARNING) << "Frame not added at t="<< tcheck;
-      }
-      #endif
-      if(!isProcessor && syncDepthImages_) {
-        //If we have depth images, then we send the data to SI from here, if not the Processor handles it. As for LiDAR, we need to decide
+      if(!timestampedImagesCallback_ && syncDepthImages_) {
+        //If we have depth images, then we send the data to SI from here, if not the consumer of
+        //timestampedImagesCallback_ handles it. As for LiDAR, we need to decide
         //how to continue with it. Do we want colour fusion at all?
         std::map<size_t, std::vector<okvis::CameraMeasurement>> cameraMeasurements;
         

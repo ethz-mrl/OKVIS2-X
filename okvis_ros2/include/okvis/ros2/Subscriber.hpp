@@ -63,6 +63,12 @@ class Subscriber
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
   OKVIS_DEFINE_EXCEPTION(Exception, std::runtime_error)
 
+  /// @brief Callback receiving synchronised images with one timestamp per camera.
+  typedef std::function<
+          bool(const std::map<size_t, std::pair<okvis::Time, cv::Mat>>& images,
+               const std::map<size_t, std::pair<okvis::Time, cv::Mat>>& depthImages)>
+      TimestampedImagesCallback;
+
   /// @brief Destructor (trivial).
   ~Subscriber();
 
@@ -89,7 +95,16 @@ class Subscriber
 
   /// @brief Set the node handle. This sets up the callbacks. This is called in the constructor.
   void setNodeHandle(std::shared_ptr<rclcpp::Node> node, bool isDepthCamera = false, bool isLiDAR = false);
-    
+
+  /// @brief Route synchronised images to this callback instead of to ViInterface::addImages(),
+  ///        which allows passing a timestamp per camera rather than one per frame.
+  /// @note If set, the consumer is also responsible for forwarding depth to the submapping
+  ///       interface -- the Subscriber then no longer does it.
+  /// @note Must be set before the node starts spinning.
+  void setTimestampedImagesCallback(const Subscriber::TimestampedImagesCallback& callback) {
+    timestampedImagesCallback_ = callback;
+  }
+
   /// @brief stop callbacks.
   void shutdown();
 
@@ -145,6 +160,8 @@ class Subscriber
   /// @}
   
   okvis::ViInterface* viInterface_ = nullptr;   ///< The VioInterface. (E.g. ThreadedSlam).
+  /// @brief If set, images go here rather than to viInterface_->addImages().
+  TimestampedImagesCallback timestampedImagesCallback_;
   okvis::SubmappingInterface* seInterface_ = nullptr; ///< The interface with SuperEight2
   okvis::Publisher* publisher_ = nullptr;  ///< Publisher for IMU propagation.
   okvis::ViParameters parameters_;  ///< The parameters and settings.
