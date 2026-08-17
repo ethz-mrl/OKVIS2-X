@@ -548,7 +548,6 @@ void Publisher::publishSubmapsAsCallback(std::unordered_map<uint64_t, okvis::kin
       tf::pointEigenToMsg(v0_K.template cast<double>(), visualMesh.points[n * valMeshCnt + 0]);
       tf::pointEigenToMsg(v1_K.template cast<double>(), visualMesh.points[n * valMeshCnt + 1]);
       tf::pointEigenToMsg(v2_K.template cast<double>(), visualMesh.points[n * valMeshCnt + 2]);
-      triangleObjectIds.push_back(static_cast<uint32_t>(mesh[i].id.id));
       valMeshCnt ++;
     }
     visualMesh.points.resize(n * valMeshCnt);
