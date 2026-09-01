@@ -3,6 +3,9 @@ project(okvis VERSION 2.0.0 LANGUAGES CXX C)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+# Keep the RPATH entries for external dependencies (e.g., LibTorch)
+set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
+
 # options for build configuration
 option (USE_SYSTEM_BRISK
         "Use brisk via find_package rather than downloading it as part of okvis" OFF)
@@ -598,6 +601,7 @@ if(BUILD_ROS2)
   set(LIB_NAME okvis_ros2)
   add_library(${LIB_NAME}
     okvis_ros2/src/Subscriber.cpp
+    okvis_ros2/src/AeroVisSubscriber.cpp
     okvis_ros2/src/RosbagReader.cpp
     okvis_ros2/src/Publisher.cpp
     okvis_ros2/src/RePublisher.cpp
@@ -741,6 +745,33 @@ if(BUILD_ROS2)
     LIBRARY DESTINATION lib
     RUNTIME DESTINATION lib/${PROJECT_NAME}
   )
+
+  # AERO-VIS: events streamed locally from live Prophesee cameras or .raw recordings, every other
+  # sensor subscribed from ROS. Needs the live streaming path of superevent-runtime, i.e. OpenEB.
+  if(BUILD_EVENT_SUPPORT AND HAVE_OPENEB)
+    find_package(MetavisionSDK COMPONENTS core stream REQUIRED)
+
+    add_executable(aero_vis_node okvis_ros2/src/aero_vis_node_main.cpp)
+    target_link_libraries(aero_vis_node
+      ${OKVIS_ROS2_NODE_LIBS}
+      MetavisionSDK::core
+      MetavisionSDK::stream
+    )
+    install(TARGETS aero_vis_node DESTINATION lib/${PROJECT_NAME})
+
+    add_library(aero_vis_node_component SHARED okvis_ros2/src/aero_vis_node.cpp)
+    target_link_libraries(aero_vis_node_component
+      ${OKVIS_ROS2_NODE_LIBS}
+      MetavisionSDK::core
+      MetavisionSDK::stream
+    )
+    rclcpp_components_register_nodes(aero_vis_node_component "AeroVisNode")
+    install(TARGETS aero_vis_node_component
+      ARCHIVE DESTINATION lib
+      LIBRARY DESTINATION lib
+      RUNTIME DESTINATION lib/${PROJECT_NAME}
+    )
+  endif()
 
   add_executable(okvis_submap_republisher okvis_ros2/src/submap_mesh_republisher.cpp)
   target_compile_features(okvis_submap_republisher PUBLIC cxx_std_${OKVIS_CXX_STANDARD})

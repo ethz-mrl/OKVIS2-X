@@ -276,10 +276,6 @@ class Frontend : public ViFrontendInterface {
   void setRansacMinInlierRatio(double ransac_min_inlier_ratio) {
     ransac_threshold_ = ransac_min_inlier_ratio;
   }
-
-  void setImageDimension(const Eigen::Vector2i dim) {
-    imageDimension_ = dim;
-  }
   /// @}
 
   /// \brief Stop all CNN background threads.
@@ -318,7 +314,6 @@ private:
   std::atomic<bool> isInitialized_;        ///< Is the pose initialised?
   const size_t numCameras_;   ///< Number of cameras in the configuration.
   const size_t numEventCameras_;  ///< Number of event cameras in the configuration.
-  Eigen::Vector2i imageDimension_;           ///< Image dimension. [pixels]
 
   /// @name BRISK detection parameters
   /// @{

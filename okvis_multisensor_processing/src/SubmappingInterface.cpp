@@ -12,7 +12,9 @@
 
 #include <okvis/SubmappingInterface.hpp>
 #include <okvis/DepthUtils.hpp>
+#include <chrono>
 #include <filesystem>
+#include <thread>
 #include "se/common/point_cloud_io.hpp"
 #include <stdexcept>
 
@@ -501,7 +503,10 @@ namespace okvis {
       
       LOG(INFO) << "In the integration loop";
       while(!isFinished()){
-        checkForAvailableData();
+        if (!checkForAvailableData()) {
+          // Nothing to integrate
+          std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
       }
     }
 

@@ -1,3 +1,20 @@
+/**
+ * AERO-VIS: Asynchronous Event-based Real-time Onboard Visual-Inertial SLAM
+ *
+ * Copyright (c) 2015, Autonomous Systems Lab / ETH Zurich
+ * Copyright (c) 2020, Smart Robotics Lab / Imperial College London
+ * Copyright (c) 2025, Mobile Robotics Lab / Technical University of Munich 
+ * and ETH Zurich
+ *
+ * SPDX-License-Identifier: BSD-3-Clause, see LICENESE file for details
+ */
+
+/**
+ * @file EventStreamer.hpp
+ * @brief Header file for EventStreamer class.
+ * @author Yannick Burkhardt
+ */
+
 #pragma once
 
 #include <deque>
@@ -53,7 +70,7 @@ public:
         int64_t triggerLongPulseThresholdUs{-1}; // longer pulse duration (us) is interpreted as long (sync) pulse
     };
 
-    EventStreamer(const std::vector<std::string>& args,
+    EventStreamer(const std::vector<std::string>& sources,
                   superevent::TSGenerator<superevent::SuperEventSettings::TSGenType>& tsGenRef,
                   bool useImu, const double eventReadingFreq,
                   const double cameraDelay, const std::string& recDir = "",
@@ -102,12 +119,29 @@ protected: // allows inheritance for unit testing
     bool imuInSync_{false};
     double clockOffsetSec_{0.0};
 
+    int64_t imuT2NsFactor_{1'000L};        ///< nanoseconds per timestamp unit of the IMU csv, see openImuReadingFile()
+    /// @brief Added to an event timestamp to reach the clock the IMU csv is timestamped in; nonzero only when that
+    /// file turned out to be timestamped absolutely while the recording counts from its own start.
+    int64_t eventToImuClockOffsetUs_{0};
+
     void clearAllQueues();
     void retrieveEvents();
     bool imuCallbackForExtTrigger();
     std::optional<ImuReading> getSyncedImuMeasurement();
     bool writeImuDataCallback(const okvis::Time&, const Eigen::Vector3d&, const Eigen::Vector3d&);
     void imuCallbackFromFileUntilTimeUs(const int64_t);
+
+    /// @brief Opens the IMU csv and works out how to read it: it skips any number of header/comment lines and infers
+    /// the timestamp unit. The fields may be comma- or whitespace-separated either way.
+    /// @param path Path of the csv holding "timestamp gx gy gz ax ay az" per line (further columns are ignored).
+    /// @param recordingTOffsetMicrosec Absolute time [us] the event recording started at, if known: the reference the
+    ///        IMU's timestamp unit is inferred against.
+    void openImuReadingFile(const std::string& path, const std::optional<int64_t>& recordingTOffsetMicrosec);
+
+    /// @brief Converts a timestamp as written in the IMU csv to nanoseconds.
+    inline int64_t imuFileTimestampToNs(double timestamp) const {
+        return static_cast<int64_t>(static_cast<long double>(timestamp) * imuT2NsFactor_);
+    }
 };
 
 } // namespace okvis

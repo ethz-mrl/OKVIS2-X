@@ -1,0 +1,143 @@
+%YAML:1.0
+cameras:
+     - {T_SC:
+        # [0.0233441583776621,  0.0197987063307441,   0.999531420965478,  0.0587199965803569,
+        # -0.999552085148193, -0.0182656363272624,  0.0237064464958205,   0.122857923989931,
+        # 0.0187264344053434,   -0.99963712303875,  0.0193634422888393, -0.0136124811144622,
+        #                 0,                   0,                   0,                   1],
+    #     [ 0.02756847,  0.02428199,  0.99932495,  0.12667847,
+    #    -0.99942194, -0.01922586,  0.02803831,  0.07450937,
+    #     0.01989371, -0.99952026,  0.02373792,  0.02581174,
+    #     0.        ,  0.        ,  0.        ,  1.        ],
+        [ 0.0297375450047159,  0.0296195965215088,   0.999118790694578,   0.136018832725175,
+        -0.999421737623352, -0.0156074113808873,  0.0302092548055573,   0.101902418340434,
+        0.016488443923301,  -0.999439386962456,  0.0291383425248828,   0.053221543381124,
+                        0.,                   0.,                   0.,                   1.],
+        image_dimension: [640, 480],
+        distortion_coefficients: [-0.031982, 0.041966, -0.000507, -0.001031],
+        distortion_type: radialtangential,
+        focal_length: [327.32749, 327.46184],
+        principal_point: [304.97749, 235.37621],
+        cam_model: pinhole,
+        camera_type: event, #gray, rgb, gray+depth, rgb+depth
+        slam_use: okvis} #none, okvis, okvis-depth, okvis-virtual
+
+     - {T_SC:
+        # [0.0126249105653078,  0.0237370919221535,   0.999638515714705,  0.0669802933206559,
+        # -0.999918038080703, 0.00242735867045452,  0.0125708015147197, -0.0510734115917163,
+        # -0.0021280869473505,  -0.999715288668211,  0.0237657915706652, -0.0115609785884971,
+        #                 0,                   0,                   0,                   1],
+    #     [ 0.01423266,  0.02271981,  0.99964056,  0.1254759 ,
+    #    -0.99989819,  0.00134325,  0.0142058 , -0.09722105,
+    #    -0.00102002, -0.99974097,  0.02273662,  0.02710589,
+    #     0.        ,  0.        ,  0.        ,  1.        ],
+        [ 0.0204118046198548,   0.0279201282852042,    0.999401733372871,      0.1288430322223,
+        -0.999779512985616,  0.00549696063844007,   0.0202659526789471,  -0.0670435561242898,
+        -0.00492784399172175,   -0.999595042935027,    0.028026175146032,    0.054825298439456,
+                        0.,                    0.,                    0.,                    1.],  
+        image_dimension: [640, 480],
+        distortion_coefficients: [-0.026300, 0.037995, -0.000513, 0.000167],
+        distortion_type: radialtangential,
+        focal_length: [327.48497, 327.55395],
+        principal_point: [318.53477, 230.96356],
+        cam_model: pinhole,
+        camera_type: event, #gray, rgb, gray+depth, rgb+depth
+        slam_use: okvis} #none, okvis, okvis-depth, okvis-virtual
+
+
+# additional camera parameters
+camera_parameters:
+    timestamp_tolerance: 0.001 # [s] stereo frame out-of-sync tolerance
+    sync_cameras: [0, 1] # the cameras that will be synchronised
+    image_delay: -0.0084 # [s] timestamp_camera_correct = timestamp_camera - image_delay
+    event_slicing_frequency: 200.0 # Hz, rate to read events
+    online_calibration: # some parameters to set the online
+        do_extrinsics: false # Do we online-calibrate extrinsics?
+        do_extrinsics_final_ba: true # Do we calibrate extrinsics in final BA?
+        sigma_r: 0.01 # T_SCi position prior stdev [m]
+        sigma_alpha: 0.5 # T_SCi orientation prior stdev [rad]
+        sigma_r_final_ba: 0.1 # T_SCi position prior stdev in final BA [m]
+        sigma_alpha_final_ba: 1.0 # T_SCi orientation prior stdev in final BA [rad]
+
+imu_parameters:
+    use: true
+    a_max: 176.0 # acceleration saturation [m/s^2]
+    g_max: 7.8 # gyro saturation [rad/s]
+    sigma_g_c: 20.0e-3 # gyro noise density [rad/s/sqrt(Hz)]
+    sigma_a_c: 20.0e-2 # accelerometer noise density [m/s^2/sqrt(Hz)]
+    sigma_bg: 0.01 # gyro bias prior [rad/s]
+    sigma_ba: 0.1 # accelerometer bias prior [m/s^2]
+    sigma_gw_c: 20.0e-4 # gyro drift noise density [rad/s^s/sqrt(Hz)]
+    sigma_aw_c: 20.0e-2 # accelerometer drift noise density [m/s^2/sqrt(Hz)]
+    g: 9.81007 # Earth's acceleration due to gravity [m/s^2]
+    a0: [ 0.009, 0.023, -0.114 ] # initial accelerometer bias [m/s^2]
+    g0: [ 0.0, 0.0, 0.0 ] # initial gyro bias [rad/s]
+    s_a: [ 1.0,  1.0, 1.0 ] # scale factor for accelerometer measurements: a_true = s_a * a_meas + b_a
+    # transform Body-Sensor (IMU)
+    T_BS:
+        [1.0000, 0.0000, 0.0000, 0.0000,
+         0.0000, 1.0000, 0.0000, 0.0000,
+         0.0000, 0.0000, 1.0000, 0.0000,
+         0.0000, 0.0000, 0.0000, 1.0000]
+
+# frontend: detection etc.
+frontend_parameters:
+    # for Brisk
+    detection_threshold: 38.0 #42.0 # detection threshold. By default the uniformity radius in pixels
+    absolute_threshold: 150.0 # absolute Harris corner threshold (noise floor)
+    matching_threshold: 60.0 # BRISK descriptor matching threshold
+    octaves: 0 # number of octaves for detection. 0 means single-scale at highest resolution
+    max_num_keypoints: 700 # restrict to a maximum of this many keypoints per image (strongest ones)
+    use_cnn: false # use the CNN (if available) to filter out dynamic content / sky
+    superevent: # only required for event processing
+        detection_threshold: 0.025
+        matching_threshold: 0.2
+        max_num_keypoints: 1000
+    # General
+    keyframe_overlap: 0.5 # minimum field-of-view overlap
+    use_cnn: false # use the CNN (if available) to filter out dynamic content / sky
+    parallelise_detection: false # Run parallel detect & describe.
+    num_matching_threads: 4 # Parallelise matching with this number of threads.
+    ransac_min_inlier_ratio: 0.4 # optional (0.7 by default)
+    do_outlier_rejection:   # optional (all enabled by default)
+        ransac: false       # 3D-2D RANSAC to reject outlier matches
+        reprojection: true  # Reject by reprojection error + re-optimise
+
+# estimator parameters
+estimator_parameters:
+    num_keyframes: 25 # number of keyframes in optimisation window
+    num_loop_closure_frames: 5 # number of loop closure frames in optimisation window
+    num_imu_frames: 3 # number of frames linked by most recent nonlinear IMU error terms
+    do_loop_closures: true #true # whether to do VI-SLAMor VIO
+    do_final_ba: true # Whether to run a full final BA
+    enforce_realtime: false # whether to limit the time budget for optimisation
+    realtime_min_iterations: 6 # minimum number of iterations always performed
+    realtime_max_iterations: 20 # never do more than these, even if not converged
+    realtime_time_limit: 0.03 # time budget for realtime optimisation [s]
+    realtime_num_threads: 5 # number of threads for the realtime optimisation
+    full_graph_iterations: 15 # don't do more than these for the full (background) optimisation
+    full_graph_num_threads: 1 # number of threads for the full (background) optimisation
+    p_dbow: 0.4 # Match threshold for dBoW -- unfortunately this varies with setups.
+    drift_percentage_heuristic: 10.0 # % allowed drift in loop closures rel. to dist. travelled.
+
+# some options for how and what to output
+output_parameters:
+    display_topview: true # Displays top view of the trajectory. Might become slow for long sequences.
+    display_matches: false  # displays debug video and matches. May be slow.
+    display_overhead: false # debug overhead image. Is slow.
+    enable_submapping: true # required for LiDAR fusion
+
+# LiDAR fusion (Ouster OS0-128, 128 rings x 2048 columns @ 10 Hz)
+lidar:
+  # 90.4 deg vertical FOV / 128 beams, measured from the sweeps themselves
+  elevation_resolution_angle: 0.7  # [degree]  (x2 if converted with --ring-stride 2)
+  azimuth_resolution_angle:   0.18 # [degree]  360/2048 = 0.1758 (x2 if --col-stride 2)
+  # Extrinsics IMU {S} <- LiDAR {L}, row-major.
+  #   T_SL = inv(T_cam0_imu) * T_cam0_lidar
+  # T_cam0_imu from VECtor large_scale_camera_imu_extrinsic_results1.yaml,
+  # T_cam0_lidar from VECtor camera_lidar_extrinsic_results.yaml (cam0 = left REGULAR camera).
+  # Same chain via cam1 agrees to 0.15 deg / 8 mm.
+  T_SL: [ 0.9998788313, -0.0050971920, -0.0147154033,  0.0467781118,
+          0.0052105495,  0.9999570081,  0.0076758850, -0.0127134341,
+          0.0146756394, -0.0077516006,  0.9998623249,  0.0536076947,
+          0.0000000000,  0.0000000000,  0.0000000000,  1.0000000000 ]

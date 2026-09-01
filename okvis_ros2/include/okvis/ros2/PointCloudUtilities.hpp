@@ -31,7 +31,7 @@ namespace pointcloud_ros{
 /**
  * @ brief check if a certain data field exists in the message
  */
-bool has_field(const sensor_msgs::msg::PointCloud2& pointcloud, const std::string & field_name)
+inline bool has_field(const sensor_msgs::msg::PointCloud2& pointcloud, const std::string & field_name)
 {
   for (const auto & field : pointcloud.fields) {
     if (field.name == field_name) {

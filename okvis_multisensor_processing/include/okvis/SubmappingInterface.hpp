@@ -488,7 +488,13 @@ namespace okvis {
         void setFinished(){
             std::lock_guard<std::mutex> l(finishMutex_);
             isFinished_ = true;
-            seMeshLookup_[prevKeyframeId_] = seSubmapLookup_[prevKeyframeId_].map->mesh();
+            // Finalising needs a submap to finalise
+            const auto submap = seSubmapLookup_.find(prevKeyframeId_);
+            if (submap == seSubmapLookup_.end() || !submap->second.map) {
+                LOG(WARNING) << "No submap to finalise; nothing was integrated.";
+                return;
+            }
+            seMeshLookup_[prevKeyframeId_] = submap->second.map->mesh();
             // Finish Objects for completed submap, means coloring of mesh for text query and extracting poses
             objectMap_->finishSubmapObjects(prevKeyframeId_);
             return;

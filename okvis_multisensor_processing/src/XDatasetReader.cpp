@@ -13,6 +13,7 @@
 /**
  * @file XDatasetReader.cpp
  * @author Leonard Diederich
+ * @author Yannick Burkhardt
  */
 
 #include <opencv2/core/core.hpp>
@@ -191,9 +192,10 @@ XDatasetReader::CsvInfo XDatasetReader::openCsvFile(const std::filesystem::path&
 
 int64_t XDatasetReader::inferImuT2NsFactor(double imu_timestamp, int64_t reference_ns) const {
   if (reference_ns <= 0 || imu_timestamp <= 0.0) {
-    if (!raw_event_cams_.empty()) {
-      // .raw recordings don't reveal their end time upfront, so there is nothing to compare against
-      LOG(INFO) << "Raw event camera dataset(s) present: assuming IMU timestamps are in microseconds.";
+    if (event_flag_ && event_end_time_us_ == 0L) {
+      // some encodings (.raw) don't reveal their end time upfront, so there is nothing to compare against
+      LOG(INFO) << "Event camera dataset(s) without a known end time present: assuming IMU timestamps are in "
+                   "microseconds.";
       return 1'000L;
     }
     LOG(INFO) << "No reference timestamp available: assuming IMU timestamps are in nanoseconds.";
@@ -352,84 +354,39 @@ bool XDatasetReader::openImageFiles() {
 
 bool XDatasetReader::openEventStreams() {
 #ifdef OKVIS_HAVE_SUPEREVENT
-  // Raw (.raw) event cameras are only supported as a synchronized stereo pair (see SyncedRawEventLoader), so detect
-  // and set both of them up together, before the generic per-camera loop below (which handles Csv/Hdf5, and skips any
-  // raw indices).
+  // All event cameras are read as one unit: the loader infers each camera's file encoding and takes care of encodings
+  // that span several cameras (a synchronized .raw pair). The paths are handed over in the order of used_event_cams_,
+  // which is therefore the batch order of the chunks it returns.
+  std::vector<std::string> data_paths;
+  data_paths.reserve(used_event_cams_.size());
   for (const CamIdx cam_idx : used_event_cams_) {
-    const std::string event_path = (path_ / ("cam" + std::to_string(cam_idx)) / "data").string();
-    if (std::filesystem::exists(event_path + ".raw")) {
-      raw_event_cams_.insert(cam_idx);
-    }
+    data_paths.emplace_back((path_ / ("cam" + std::to_string(cam_idx)) / "data").string());
   }
-  if (!raw_event_cams_.empty()) {
-#ifdef SUPEREVENT_HAVE_OPENEB
-    OKVIS_ASSERT_TRUE(Exception, raw_event_cams_.size() == 2,
-                      "Raw (.raw) event camera datasets are only supported as a synchronized stereo pair; found "
-                          << raw_event_cams_.size() << ".")
-    const CamIdx master_idx = *raw_event_cams_.begin();
-    const CamIdx slave_idx = *raw_event_cams_.rbegin();
-    LOG(INFO) << "Setting up synchronized raw Event Loader for cameras " << static_cast<uint32_t>(master_idx) << " and "
-              << static_cast<uint32_t>(slave_idx);
-    const std::string master_path = (path_ / ("cam" + std::to_string(master_idx)) / "data").string();
-    const std::string slave_path = (path_ / ("cam" + std::to_string(slave_idx)) / "data").string();
-    auto master_loader =
-        std::make_unique<superevent::SyncedRawEventLoader>(master_path, slave_path, event_slicing_frequency_);
-    superevent::SyncedRawEventLoader* master_loader_ptr = master_loader.get();
-    event_loaders_[master_idx] = std::move(master_loader);
-    event_loaders_[slave_idx] = std::make_unique<superevent::SyncedRawSlaveEventLoader>(master_loader_ptr);
-#else
-    OKVIS_THROW(Exception,
-                "Found .raw event camera dataset(s), but okvis was built without OpenEB support "
-                "(re-configure with -DHAVE_OPENEB=ON to read Prophesee .raw recordings).")
-#endif
-  }
-
-  for (const CamIdx cam_idx : used_event_cams_) {
-    if (raw_event_cams_.count(cam_idx)) {
-      continue;
-    }
-    LOG(INFO) << "Setting up Event Loader for camera " << static_cast<uint32_t>(cam_idx);
-    const std::string event_path = (path_ / ("cam" + std::to_string(cam_idx)) / "data").string();
-
-    // Infer event file encoding
-    superevent::EventFileType event_file_type;
-    if (std::filesystem::exists(event_path + ".hdf5") || std::filesystem::exists(event_path + ".h5")) {
-      event_file_type = superevent::EventFileType::Hdf5;
-    } else if (std::filesystem::exists(event_path + ".csv") || std::filesystem::exists(event_path + ".txt")) {
-      event_file_type = superevent::EventFileType::Csv;
-    } else {
-      OKVIS_THROW(Exception, "Could not find event data file at " << event_path << "<.hdf5|.h5|.csv|.txt>")
-    }
-
-    const std::optional<superevent::EventDownsampleParameters> downsample_params =
-        ts_generator_->getDownsampleParameters();
-    if (event_file_type == superevent::EventFileType::Hdf5) {
-      event_loaders_[cam_idx] = std::make_unique<superevent::Hdf5EventLoader>(event_path, downsample_params);
-    } else {
-      event_loaders_[cam_idx] = std::make_unique<superevent::CsvEventLoader>(event_path, downsample_params);
-    }
-  }
+  event_loader_ = std::make_unique<superevent::MultiCamEventLoader>(data_paths, event_slicing_frequency_,
+                                                                   ts_generator_->getDownsampleParameters());
+  // The chunks keep each recording's own timestamps; the generator adds these offsets, so that the time surface
+  // timestamps it reports are in the same time base as the other modalities.
+  ts_generator_->setEpochOffsetsMicrosec(event_loader_->getTimeOffsetsMicrosec());
 
   // the event streams only start once all of them have data
-  event_start_time_us_ = std::numeric_limits<int64_t>::min();
-  for (const auto& loader : event_loaders_) {
-    event_start_time_us_ = std::max(event_start_time_us_, loader.second->getStartTimeMicrosec());
-  }
+  event_start_time_us_ = event_loader_->getStartTimeMicrosec();
   next_event_slice_us_ = event_start_time_us_ + event_slice_increment_us_;
 
-  // find last timestamp of events (unknown upfront for raw/synced event cameras)
-  event_end_time_us_ = 0L;
-  bool have_end_time = false;
-  for (const auto& loader : event_loaders_) {
-    if (raw_event_cams_.count(loader.first)) {
-      continue;
-    }
-    const int64_t loader_end_time = loader.second->getEndTimeMicrosec();
-    event_end_time_us_ = have_end_time ? std::min(event_end_time_us_, loader_end_time) : loader_end_time;
-    have_end_time = true;
-  }
-  if (have_end_time) {
+  // the last timestamp of the events is unknown upfront for some encodings (e.g. .raw)
+  const std::optional<int64_t> end_time_us = event_loader_->getEndTimeMicrosec();
+  event_end_time_us_ = end_time_us.value_or(0L);
+  if (end_time_us) {
     imu_reference_ns_ = std::max(imu_reference_ns_, event_end_time_us_ * 1'000L);
+  } else {
+    // Without an end time, the start time is the only reference for inferring the IMU's timestamp unit -- but only if
+    // the events are on an absolute clock, which a nonzero offset to the recording's own time base indicates. A
+    // recording starting at ~0 is no reference at all, so leave the inference to its fallback then.
+    const std::vector<int64_t>& t_offsets_us = event_loader_->getTimeOffsetsMicrosec();
+    const bool events_are_absolute =
+        std::any_of(t_offsets_us.cbegin(), t_offsets_us.cend(), [](int64_t t_offset_us) { return t_offset_us != 0L; });
+    if (events_are_absolute) {
+      imu_reference_ns_ = std::max(imu_reference_ns_, event_start_time_us_ * 1'000L);
+    }
   }
 
   return true;
@@ -1024,16 +981,15 @@ bool XDatasetReader::processNextEventSlice() {
   okvis::TimerSwitchable event_reading_timer(event_reading_timer_tag_);
 
   // feed all events up to the slice time to the time surface generator
+  const std::optional<std::vector<superevent::EventChunkPtr>> event_chunks =
+      event_loader_->getEventsUntilTimeMicrosec(slice_time_us);
+  if (!event_chunks) {
+    LOG(INFO) << "No more event data to stream. Abort streaming.";
+    event_reading_timer.stop();
+    return abortStreaming();  // data source depleted
+  }
   std::map<size_t, bool> event_flags{};
-  std::vector<superevent::EventChunkPtr> event_chunks{};
   for (const CamIdx cam_idx : used_event_cams_) {
-    superevent::EventChunkPtr event_chunk = event_loaders_.at(cam_idx)->getEventsUntilTimeMicrosec(slice_time_us);
-    if (!event_chunk) {
-      LOG(INFO) << "No more event data of camera " << static_cast<uint32_t>(cam_idx) << " to stream. Abort streaming.";
-      event_reading_timer.stop();
-      return abortStreaming();  // data source depleted
-    }
-    event_chunks.emplace_back(event_chunk);
     event_flags[cam_idx] = true;
   }
 
@@ -1044,7 +1000,7 @@ bool XDatasetReader::processNextEventSlice() {
       LOG(WARNING) << "Waiting " << waited_ms / 1000 << " s for the previous event slice to be processed.";
     }
   }
-  ts_generator_->batchUpdate(event_chunks);
+  ts_generator_->batchUpdate(event_chunks.value());
   ts_generator_->freezeTsPreparation(true);
   event_reading_timer.stop();
 

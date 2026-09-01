@@ -21,6 +21,10 @@
 
 #include <glog/logging.h>
 
+#ifdef OKVIS_HAVE_SUPEREVENT
+#include <superevent/superevent.hpp>
+#endif
+
 #include <okvis/cameras/PinholeCamera.hpp>
 #include <okvis/cameras/EquidistantDistortion.hpp>
 #include <okvis/cameras/RadialTangentialDistortion.hpp>
@@ -225,14 +229,29 @@ void ViParametersReader::readConfigFile(const std::string& filename) {
   bool haveEventCameras = std::any_of(calibrations.cbegin(), calibrations.cend(),
                           [](const auto& calib) { return calib.cameraType.isEvent; });
 
-  Eigen::Vector2i sensorResolutionBeforeDownsampling = calibrations[0].sensorResolutionBeforeDownsampling;
-  for (size_t i = 1; i < calibrations.size(); ++i) {
-    OKVIS_ASSERT_NEAR(Exception, sensorResolutionBeforeDownsampling[0],
-      calibrations[i].sensorResolutionBeforeDownsampling[0], 1e-6,
-      "Varying downsampling for different cameras is not implemented");
-    OKVIS_ASSERT_NEAR(Exception, sensorResolutionBeforeDownsampling[1],
-      calibrations[i].sensorResolutionBeforeDownsampling[1], 1e-6,
-      "Varying downsampling for different cameras is not implemented");
+  if (haveEventCameras) {
+    bool first_ev_cam = true;
+    for (const auto& calib : calibrations) {
+      if (calib.cameraType.isEvent) {
+        if (first_ev_cam) {
+          viParameters_.frontend.super_event.resolution_before_downsampling = 
+              calib.eventStreamResolutionBeforeDownsampling;
+          viParameters_.frontend.super_event.spatial_resolution = calib.imageDimension;
+          first_ev_cam = false;
+          continue;
+        }
+        const std::string error_msg =
+            "Varying downsampling for different event cameras is not supported";
+        OKVIS_ASSERT_EQ(Exception, viParameters_.frontend.super_event.resolution_before_downsampling[0],
+          calib.eventStreamResolutionBeforeDownsampling[0], error_msg);
+        OKVIS_ASSERT_EQ(Exception, viParameters_.frontend.super_event.resolution_before_downsampling[1],
+          calib.eventStreamResolutionBeforeDownsampling[1], error_msg);
+        OKVIS_ASSERT_EQ(Exception, viParameters_.frontend.super_event.spatial_resolution[0],
+          calib.imageDimension[0], error_msg);
+        OKVIS_ASSERT_EQ(Exception, viParameters_.frontend.super_event.spatial_resolution[1],
+          calib.imageDimension[1], error_msg);
+      }
+    }
   }
 
   if(file["lidar"].isMap()){
@@ -348,7 +367,6 @@ void ViParametersReader::readConfigFile(const std::string& filename) {
       viParameters_.frontend.super_event.matching_threshold);
     parseEntry(file["frontend_parameters"]["superevent"], "max_num_keypoints",
       viParameters_.frontend.super_event.max_num_keypoints);
-    viParameters_.frontend.super_event.resolutionBeforeDownsampling = sensorResolutionBeforeDownsampling;
   }
 
   // Optional detection parameters
@@ -552,7 +570,7 @@ bool ViParametersReader::getCalibrationViaConfig(
       if((std::string)((*it)["cam_model"]) == "pinhole"){
         cv::FileNode T_SC_node = (*it)["T_SC"];
         cv::FileNode imageDimensionNode = (*it)["image_dimension"];
-        cv::FileNode imageDimensionDownsampledNode = (*it)["downsample_image_dimension_to"];  // optional input
+        cv::FileNode eventStreamResolutionDownsampledNode = (*it)["downsample_event_stream_resolution_to"];  // optional input
         cv::FileNode distortionCoefficientNode = (*it)["distortion_coefficients"];
         cv::FileNode focalLengthNode = (*it)["focal_length"];
         cv::FileNode principalPointNode = (*it)["principal_point"];
@@ -565,11 +583,11 @@ bool ViParametersReader::getCalibrationViaConfig(
                 T_SC_node[12], T_SC_node[13], T_SC_node[14], T_SC_node[15];
         calib.T_SC = kinematics::Transformation(T_SC);
 
-        calib.sensorResolutionBeforeDownsampling << imageDimensionNode[0], imageDimensionNode[1];
-        if ((*it)["downsample_image_dimension_to"].size() == 2) {
-          calib.imageDimension << imageDimensionDownsampledNode[0], imageDimensionDownsampledNode[1];
+        calib.eventStreamResolutionBeforeDownsampling << imageDimensionNode[0], imageDimensionNode[1];
+        if ((*it)["downsample_event_stream_resolution_to"].size() == 2) {
+          calib.imageDimension << eventStreamResolutionDownsampledNode[0], eventStreamResolutionDownsampledNode[1];
         } else {
-          calib.imageDimension = calib.sensorResolutionBeforeDownsampling;
+          calib.imageDimension = calib.eventStreamResolutionBeforeDownsampling;
         }
         calib.distortionCoefficients.resize(int(distortionCoefficientNode.size()));
         for(int i=0; i<int(distortionCoefficientNode.size()); ++i) {
@@ -647,30 +665,28 @@ bool ViParametersReader::getCalibrationViaConfig(
           }
         }
       }
-      if(calib.sensorResolutionBeforeDownsampling[0] != calib.imageDimension[0] ||
-         calib.sensorResolutionBeforeDownsampling[1] != calib.imageDimension[1]){
+      if(calib.eventStreamResolutionBeforeDownsampling[0] != calib.imageDimension[0] ||
+         calib.eventStreamResolutionBeforeDownsampling[1] != calib.imageDimension[1]){
         OKVIS_ASSERT_TRUE(Exception, 
-                          calib.sensorResolutionBeforeDownsampling[0] >= calib.imageDimension[0] &&
-                          calib.sensorResolutionBeforeDownsampling[1] >= calib.imageDimension[1],
-                          "Upsampling is not supported. Please ensure that 'downsample_image_dimension_to' "
+                          calib.eventStreamResolutionBeforeDownsampling[0] >= calib.imageDimension[0] &&
+                          calib.eventStreamResolutionBeforeDownsampling[1] >= calib.imageDimension[1],
+                          "Upsampling is not supported. Please ensure that 'downsample_event_stream_resolution_to' "
                           "<= 'image_dimension'.")
 
-        const int divisor = std::min(calib.sensorResolutionBeforeDownsampling[0] / calib.imageDimension[0],
-                                     calib.sensorResolutionBeforeDownsampling[1] / calib.imageDimension[1]);
-        calib.principalPoint[0] -= static_cast<double>((calib.sensorResolutionBeforeDownsampling[0] 
-                                                      - calib.imageDimension[0] * divisor) / 2);
-        calib.principalPoint[1] -= static_cast<double>((calib.sensorResolutionBeforeDownsampling[1] 
-                                                        - calib.imageDimension[1] * divisor) / 2);
-        calib.principalPoint /= divisor;
-        calib.focalLength[0] /= divisor;
-        calib.focalLength[1] /= divisor;
-        if (calib.cameraType.isEvent && static_cast<int>(divisor) % 2 == 0) {
-          // We keep the pixels closer to the top left
-          calib.principalPoint[0] = calib.principalPoint[0] + 0.5;
-          calib.principalPoint[1] = calib.principalPoint[1] + 0.5;
-        }
-        if (!calib.cameraType.isEvent && calib.cameraType.isUsed) {
-          throw std::runtime_error("Downsampling is only implemented for event cameras");  // TODO: Yannick
+#ifdef OKVIS_HAVE_SUPEREVENT
+        const auto p = superevent::calculateDownsamplingParameters(
+            cv::Size2i(calib.eventStreamResolutionBeforeDownsampling[0],
+                        calib.eventStreamResolutionBeforeDownsampling[1]),
+            cv::Size2i(calib.imageDimension[0], calib.imageDimension[1]));
+        calib.principalPoint[0] = (calib.principalPoint[0] - p.roi[1] - p.sample_center()) / p.divisor;
+        calib.principalPoint[1] = (calib.principalPoint[1] - p.roi[0] - p.sample_center()) / p.divisor;
+        calib.focalLength /= p.divisor;
+#else
+        OKVIS_THROW(Exception, "Event stream downsampling requires the SuperEvent runtime.")
+#endif
+
+        if (!calib.cameraType.isEvent) {
+          OKVIS_THROW(Exception,"Resolution downsampling is only supported for event cameras");
         }
       }
       if((*it)["sigma_pixels"].isReal()){

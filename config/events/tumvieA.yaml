@@ -6,7 +6,7 @@ cameras:
          -0.01261046,  0.00587268, -0.99990324, -0.03694727254557562,
           0.0, 0.0, 0.0, 1.0],
         image_dimension: [1280, 720],
-        downsample_image_dimension_to: [1280, 720], # optional: input will be downsampled and intrinsice adjusted
+        downsample_event_stream_resolution_to: [1280, 720], # optional: input will be downsampled and intrinsice adjusted
         distortion_coefficients: [-0.11519655713574485, -0.06222183183004903, 0.21682612342850954, -0.23528623774744806],
         distortion_type: equidistant,
         focal_length: [1049.5830934616608, 1049.4229746040553],
@@ -21,7 +21,7 @@ cameras:
           0.00077832,  0.0272017 , -0.99962966, -0.036298272190308914,
           0.0, 0.0, 0.0, 1.0],
         image_dimension: [1280, 720],
-        downsample_image_dimension_to: [1280, 720], # optional: input will be downsampled and intrinsice adjusted
+        downsample_event_stream_resolution_to: [1280, 720], # optional: input will be downsampled and intrinsice adjusted
         distortion_coefficients: [-0.12461068584135461, 0.006075037311499091, 0.035661921345332574, -0.08888043680457312],
         distortion_type: equidistant,
         focal_length: [1047.6678159506512, 1047.523065288852],

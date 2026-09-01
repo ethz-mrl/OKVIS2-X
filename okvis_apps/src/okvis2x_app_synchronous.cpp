@@ -16,6 +16,7 @@
  * @author Simon Boche
  * @author Jaehyung Jung
  * @author Sebastian Barbas Laina
+ * @author Yannick Burkhardt
  */
 
 #include <iostream>

@@ -20,6 +20,8 @@
 #ifndef INCLUDE_OKVIS_ROS2_PUBLISHER_HPP_
 #define INCLUDE_OKVIS_ROS2_PUBLISHER_HPP_
 
+#include <atomic>
+#include <cstdint>
 #include <memory>
 #include <random>
 
@@ -110,6 +112,18 @@ class Publisher
    * @param rpg If true, uses the RPG format, otherwise the EuRoC format.
    */
   void setCsvFile(const std::string & filename, bool rpg = false);
+
+  /**
+   * @brief Set an offset that is added to every okvis timestamp to obtain the published ROS stamp.
+   *
+   * Needed when the estimator does not run on the ROS clock. AERO-VIS with live event cameras is
+   * the case in point: those count from the start of streaming, so without an offset the published
+   * poses would be stamped near zero and would not line up with anything else in the system.
+   * Defaults to zero, i.e. okvis timestamps are published unchanged.
+   *
+   * @param offsetSec t_ros - t_okvis, in seconds.
+   */
+  void setTimeOffset(double offsetSec);
 
   /// @}
 
@@ -254,6 +268,13 @@ class Publisher
 
   bool isMapPublished_ = false; ///< flag to publish the multi-session map only once.
   /// @}
+
+  /// @brief Convert an okvis timestamp into the ROS stamp to publish, see setTimeOffset().
+  rclcpp::Time toRosTime(const okvis::Time & timestamp) const;
+
+  /// @brief Added to okvis timestamps when publishing, see setTimeOffset(). Atomic because it is
+  ///        set from the node's processing thread while other threads may be publishing.
+  std::atomic<int64_t> timeOffsetNSec_{0};
 };
 
 }

@@ -60,11 +60,11 @@ int main(int argc, char **argv)
   std::tm tm = *std::localtime(&now_tt);
   std::ostringstream oss;
   oss << std::put_time(&tm, "%Y-%m-%d_%H-%M-%S");
-  boost::filesystem::path recDir = execDir + "/../aero-vis_output/" + oss.str();
-  if (!boost::filesystem::exists(recDir)) {
-    boost::filesystem::create_directories(recDir);
+  boost::filesystem::path saveDir = execDir + "/../aero-vis_output/" + oss.str();
+  if (!boost::filesystem::exists(saveDir)) {
+    boost::filesystem::create_directories(saveDir);
   }
-  std::string logPath = recDir.string() + "/okvis2-log.txt";
+  std::string logPath = saveDir.string() + "/okvis2-log.txt";
 
   // Redirect output to log file
   LOG(INFO) << "Redirecting output to " << logPath;
@@ -79,15 +79,59 @@ int main(int argc, char **argv)
   okvis::ViParameters parameters;
   viParametersReader.getParameters(parameters);
 
+  // Parse command line args
+  std::vector<std::string> dataSources;
+  std::string eventRecDir = "";
+  for (int i = 2; i < argc; ++i) {
+    if (std::string(argv[i]) == "-r") {
+      eventRecDir = saveDir.string() + "/recording";
+      if (!boost::filesystem::exists(eventRecDir)) {
+        boost::filesystem::create_directories(eventRecDir);
+      }
+      continue;
+    }
+    dataSources.emplace_back(argv[i]);
+  }
+
+  bool parsingFail = false;
+  if(dataSources.size() == 1) {
+    // arg must be okvis dir
+    std::string dataDir = dataSources[0];
+    if (boost::filesystem::is_directory(dataDir)) {
+      dataSources[0] = dataDir + "/cam0/data.raw";
+      dataSources.emplace_back(dataDir + "/cam1/data.raw");
+      if (parameters.imu.use) {
+        dataSources.emplace_back(dataDir + "/imu0/data.csv");
+      }
+    } else {
+      LOG(ERROR) << "Directory does not exist: " << dataDir;
+      parsingFail = true;
+    }
+  }
+  for (const auto& src : dataSources) {
+    char* p;
+    std::strtol(src.c_str(), &p, 10);
+    if (*p == 0) {
+      LOG(INFO) << "Specified live camera as input with serial number " << src;
+    }
+    else {
+      if (boost::filesystem::exists(src)) {
+        LOG(INFO) << "Reading data from " << src;
+      } else {
+        LOG(ERROR) << "Data file does not exist: " << src;
+        parsingFail = true;
+      }
+    }
+  }
+  if (parsingFail || dataSources.empty()) {
+    LOG(ERROR) << "Usage: " << argv[0] << 
+      " [config-okvis2.yaml] [2 camera serial numbers or input-directory or 2 event input files + imu file (optional)] [-r (optional to record live streaming)]";
+    return EXIT_FAILURE;
+  }
+
   if (parameters.output.display_matches) {
     LOG(WARNING) << "Visualizing time surfaces can drastically slow down SuperEvent! "
                  << "Please only use it for debugging.";
-  }
-
-  // parse serial numbers or filenames
-  std::vector<std::string> cmdLineArgs;
-  for (int i = 2; i < argc; ++i) {
-    cmdLineArgs.emplace_back(argv[i]);
   }
 
   // also check DBoW2 vocabulary
@@ -117,18 +161,18 @@ int main(int argc, char **argv)
     mode = mode+"-calib";
   }
 
-  okvis::TrajectoryOutput writer(recDir.string() + "/okvis2-" + mode + "_trajectory.csv", false,
+  okvis::TrajectoryOutput writer(saveDir.string() + "/okvis2-" + mode + "_trajectory.csv", false,
                                  parameters.output.display_topview);
   estimator.setOptimisedGraphCallback(
         std::bind(&okvis::TrajectoryOutput::processState, &writer,
                   std::placeholders::_1, std::placeholders::_2, std::placeholders::_3,
                   std::placeholders::_4));
-  estimator.setFinalTrajectoryCsvFile(recDir.string() + "/okvis2-" + mode + "-final_trajectory.csv");
-  estimator.setMapCsvFile(recDir.string() + "/okvis2-" + mode + "-final_map.csv");
-  std::ofstream freq_file(recDir.string() + "/okvis2-" + mode + "-frequency.csv", std::ios::app);
+  estimator.setFinalTrajectoryCsvFile(saveDir.string() + "/okvis2-" + mode + "-final_trajectory.csv");
+  estimator.setMapCsvFile(saveDir.string() + "/okvis2-" + mode + "-final_map.csv");
+  std::ofstream freq_file(saveDir.string() + "/okvis2-" + mode + "-frequency.csv", std::ios::app);
 
   // Copy config file
-  boost::filesystem::copy_file(configFilename, recDir.string() + "/config.txt");
+  boost::filesystem::copy_file(configFilename, saveDir.string() + "/config.txt");
 
   // Settings for live streaming (put here to not clutter config and parsing unnecessarily)
   // Streaming parameters tuned for Prophesee EVK4
@@ -148,8 +192,8 @@ int main(int argc, char **argv)
 
   // Get event streamer
   auto& tsGenRef{estimator.getTsGeneratorRef()};
-  okvis::EventStreamer eventStreamer{cmdLineArgs, tsGenRef, parameters.imu.use,
-    parameters.camera.event_slicing_frequency, parameters.camera.image_delay, recDir.string(),
+  okvis::EventStreamer eventStreamer{dataSources, tsGenRef, parameters.imu.use,
+    parameters.camera.event_slicing_frequency, parameters.camera.image_delay, eventRecDir,
     parameters.imu, syncParams, eventStreamingParams};
 
   // connect reader to estimator
@@ -213,7 +257,7 @@ int main(int argc, char **argv)
     if(!images.empty() || !topView.empty()) {
       char b = cv::waitKey(2);
       if (b == 's') {
-        cv::imwrite(recDir.string() + "saved.png", topView);
+        cv::imwrite(saveDir.string() + "saved.png", topView);
       }
     }
 
@@ -234,7 +278,7 @@ int main(int argc, char **argv)
         writer.drawTopView(topView);
         if (!topView.empty()) {
           cv::imshow("OKVIS 2 Top View Final", topView);
-          cv::imwrite(recDir.string() + "okvis2_final_ba.png", topView);
+          cv::imwrite(saveDir.string() + "okvis2_final_ba.png", topView);
         }
         cv::waitKey(1000);
       }

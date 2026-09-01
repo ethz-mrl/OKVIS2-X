@@ -37,14 +37,14 @@ namespace okvis {
 /// @brief Struct that contains all the camera calibration information.
 struct CameraCalibration {
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
-  okvis::kinematics::Transformation T_SC;               ///< Transformation from camera to sensor (IMU) frame.
-  Eigen::Vector2i imageDimension;                       ///< Image dimension (after downsampling). [pixels]
-  Eigen::Vector2i sensorResolutionBeforeDownsampling;   ///< Image dimension (before downsampling). [pixels]
-  Eigen::VectorXd distortionCoefficients;               ///< Distortion Coefficients.
-  Eigen::Vector2d focalLength;                          ///< Focal length.
-  Eigen::Vector2d principalPoint;                       ///< Principal point.
-  std::string cameraModel;                              ///< camera model. ('pinhole' 'eucm')
-  Eigen::Vector2d eucmParameters;                       ///< alpha, beta eucm parameters
+  okvis::kinematics::Transformation T_SC;                    ///< Transformation from camera to sensor (IMU) frame.
+  Eigen::Vector2i imageDimension;                            ///< Image dimension (after downsampling). [pixels]
+  Eigen::Vector2i eventStreamResolutionBeforeDownsampling;   ///< Event stream resolution dimension (before downsampling). [pixels]
+  Eigen::VectorXd distortionCoefficients;                    ///< Distortion Coefficients.
+  Eigen::Vector2d focalLength;                               ///< Focal length.
+  Eigen::Vector2d principalPoint;                            ///< Principal point.
+  std::string cameraModel;                                   ///< camera model. ('pinhole' 'eucm')
+  Eigen::Vector2d eucmParameters;                            ///< alpha, beta eucm parameters
 
   /// \brief Distortion type. ('radialtangential' 'radialtangential8' 'equdistant')
   std::string distortionType;
@@ -115,7 +115,8 @@ struct SuperEventParameters {
   double detection_threshold{0.01};
   double matching_threshold{0.25};
   int max_num_keypoints{400};
-  Eigen::Vector2i resolutionBeforeDownsampling{-1, -1};
+  Eigen::Vector2i resolution_before_downsampling{-1, -1};
+  Eigen::Vector2i spatial_resolution{-1, -1};
 };
 
 /**

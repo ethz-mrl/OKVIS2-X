@@ -778,6 +778,71 @@ You find examples for the datasets used in the paper in the respective subfolder
       lidar:=true
   ```
 
+  #### AERO-VIS ROS2 node ####
+
+  `aero_vis_node` is the ROS 2 counterpart of the standalone [`aero_vis_app`](#running-the-synchronous-applications-for-dataset-processing):
+  the event cameras are driven **locally** by `okvis::EventStreamer` (live Prophesee cameras by
+  serial number, or `.raw` recordings), because the time surfaces are handed to the frontend
+  through the shared `TSGenerator` and never pass through a ROS topic. Every *other* sensor is
+  subscribed from ROS.
+
+  It is only built with `-DBUILD_EVENT_SUPPORT=ON -DHAVE_OPENEB=ON` (see
+  [Building the project (no ROS2)](#building-the-project-no-ros2) for the event-support
+  prerequisites); the `event-ros2` CMake preset combines those with `-DBUILD_ROS2=ON`.
+
+  ```bash
+  # Live stereo EVK4 rig, IMU hardware-synced through the cameras' trigger input
+  ros2 launch okvis aero_vis_node.launch.xml \
+      config_filename:=<path-to>/config/events/aero-vis/prophesee_evk4.yaml \
+      event_sources:="['00051953','00051954']"
+
+  # Replay a recording: one .raw per event camera, optionally an IMU csv last
+  ros2 launch okvis aero_vis_node.launch.xml \
+      config_filename:=<path-to>/okvis2.yaml \
+      event_sources:="['/data/cam0/data.raw','/data/cam1/data.raw','/data/imu0/data.csv']"
+
+  # A single directory is expanded into cam<i>/data.raw plus imu0/data.csv
+  ros2 launch okvis aero_vis_node.launch.xml \
+      config_filename:=<path-to>/okvis2.yaml event_sources:="['/data']"
+  ```
+
+  | Parameter | Meaning |
+  |---|---|
+  | `event_sources` | One camera serial number per event camera (live), one `.raw` per event camera (playback, optionally followed by an IMU csv), or a single dataset directory. Serial numbers and file paths cannot be mixed. |
+  | `event_recording_dir` | Record a live session to this directory (the `-r` flag of `aero_vis_app`). |
+  | `imu_source` | `local` (default): IMU read by `EventStreamer`, hardware-synced to the cameras via the trigger input, exactly as in `aero_vis_app`. `ros`: IMU subscribed as `sensor_msgs/Imu` on `imu0` instead — convenient, but it gives up the sub-millisecond event/IMU sync AERO-VIS relies on. |
+  | `ros_to_event_offset` | `t_ros - t_event` [s], see *Clocks* below. Unset by default. |
+  | `imu_rate`, `trigger_long_pulse_threshold_us` | IMU sync settings; `imu_rate` (default 800 Hz) sets `SyncParams::imuHalfPeriodSec`. |
+  | `event_bias_diff_on`, `event_bias_diff_off`, `event_max_rate_erc` | Live-camera biases and event-rate cap, defaults tuned for the EVK4 (these were hard-coded in `aero_vis_app`). |
+
+  Subscribed: `imu0` (`sensor_msgs/Imu`, only with `imu_source:=ros`), `lidar`
+  (`sensor_msgs/PointCloud2`, only with `enable_submapping`), and `gps` — as
+  `sensor_msgs/NavSatFix` for `gps.type` `geodetic`/`geodetic-leica`, or
+  `geometry_msgs/PoseWithCovarianceStamped` for `cartesian`. Published: the standard
+  `okvis::Publisher` fan-out (odometry, path, tf, pose graph, submap meshes).
+
+  **Depth images are deliberately not supported.** Submapping is fed from LiDAR only, so
+  `enable_submapping: true` requires a `lidar` section in the config.
+
+  **Clocks.** `EventStreamer` timestamps the time surfaces on the *event* clock, and the estimator
+  runs on it. A **live** rig counts from the start of streaming, so the node latches
+  `t_ros - t_event` on the first time surface and applies it at both ends: incoming ROS stamps are
+  shifted *into* the event clock, and everything published is shifted *back onto* the ROS clock
+  (`okvis::Publisher::setTimeOffset()`), so odometry, tf, paths and submap clouds line up with the
+  rest of the system in RViz. IMU received before the anchor is buffered, LiDAR and GNSS are
+  dropped.
+
+  For **`.raw` playback** the offset stays at zero, and whether that is right depends on the
+  recording: only if the recorder wrote `t_offset_us` into the RAW header does `EventStreamer`
+  report the time surfaces on an absolute clock (`readRawTOffsetMicrosec()`). Without that field a
+  recording counts from its own start, exactly like a live rig — the node detects this and warns
+  when ROS sensors are subscribed anyway. It deliberately does *not* anchor to `now()` here, since a
+  bag replayed alongside the recording carries the original capture stamps rather than the wall
+  clock of the replay; set `ros_to_event_offset` explicitly instead.
+
+  The trajectory CSV is *not* shifted — it stays on the event clock, matching what `aero_vis_app`
+  and `ThreadedSlam::writeFinalTrajectoryCsv()` write.
+
   **Notes:**
 
   * **IMPORTANT**: never forget to set `<set_env name="OMP_NUM_THREADS" value="2"/>`  (in the launch file ideally), otherwise depth integration might be horribly slow in SE2

@@ -4,7 +4,7 @@
  *
  * License: BSD, see https://github.com/dorian3d/DBoW2/blob/master/LICENSE.txt
  * @author Dorian Galvez-Lopez
- * @author Stefan Leutenegger
+ * @author Yannick Burkhardt
  *
  */
 

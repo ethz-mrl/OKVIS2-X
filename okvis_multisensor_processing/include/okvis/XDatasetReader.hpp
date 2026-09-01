@@ -13,6 +13,7 @@
 /**
  * @file XDatasetReader.hpp
  * @author Leonard Diederich
+ * @author Yannick Burkhardt
  */
 
 #pragma once
@@ -244,13 +245,14 @@ class XDatasetReader : public DatasetReaderBase {
   int64_t next_event_slice_us_{0L};       /**< time [us] of the next event slice to stream */
   int64_t event_start_time_us_{0L};       /**< time [us] of the first event slice */
   int64_t event_end_time_us_{0L};         /**< time [us] the event streams end (0 if unknown) */
-  std::set<CamIdx> raw_event_cams_;       /**< event cameras read from Prophesee .raw recordings */
   std::map<CamIdx, Timestamped<ImageData>>
       pending_frames_{}; /**< synced frames waiting to be streamed with the next event slice */
 
 #ifdef OKVIS_HAVE_SUPEREVENT
   TsGenerator* ts_generator_{nullptr}; /**< the time surface generator events are fed into (not owned) */
-  std::map<CamIdx, std::unique_ptr<superevent::EventLoaderInterface>> event_loaders_; /**< event loaders by camera */
+  /// @brief Reader of all event cameras' streams; hands out one chunk per camera in the order of used_event_cams_,
+  /// which is the batch order the time surface generator expects.
+  std::unique_ptr<superevent::MultiCamEventLoader> event_loader_;
 #endif
 
   /// @brief Information about an opened csv file.

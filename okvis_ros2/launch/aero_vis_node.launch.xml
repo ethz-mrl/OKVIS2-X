@@ -1,0 +1,77 @@
+<launch>
+    <!-- Event sources: one camera serial number per event camera for live streaming, one .raw file
+         per event camera (optionally followed by an IMU csv) for playback, or a single dataset
+         directory that is expanded into cam<i>/data.raw plus imu0/data.csv. -->
+    <arg name="event_sources" default="[]"/>
+    <arg name="event_recording_dir" default=""/>
+
+    <arg name="config_filename" default=""/>
+    <arg name="se_config_filename" default=""/>
+
+    <!-- 'local': IMU read by okvis::EventStreamer, hardware-synced to the event cameras via the
+         trigger input. 'ros': IMU subscribed as sensor_msgs/Imu instead. -->
+    <arg name="imu_source" default="local"/>
+    <!-- t_ros - t_event [s]. Leave unset to anchor on the first time surface for live cameras, and
+         to assume a shared clock for .raw playback. -->
+    <arg name="ros_to_event_offset" default="nan"/>
+
+    <!-- Hold the event stream until the first LiDAR sweep arrives (submapping only). 0 disables. -->
+    <arg name="lidar_wait_timeout" default="60.0"/>
+
+    <arg name="imu_propagated_state_publishing_rate" default="40.0"/>
+    <arg name="csv_path" default="/tmp/"/>
+    <arg name="save_submap_meshes" default="false"/>
+    <arg name="mesh_cutoff_z" default="2.5"/>
+    <arg name="rviz" default="true"/>
+    <arg name="mesh" default="realsense.dae"/>
+
+    <!-- Live streaming settings, defaults tuned for the Prophesee EVK4. -->
+    <arg name="event_bias_diff_on" default="50"/>
+    <arg name="event_bias_diff_off" default="50"/>
+    <arg name="event_max_rate_erc" default="35000000"/>
+    <arg name="imu_rate" default="800.0"/>
+    <arg name="trigger_long_pulse_threshold_us" default="15"/>
+
+    <arg name="imu0_topic" default="/okvis/imu0"/>
+    <arg name="lidar0_topic" default="/okvis/lidar"/>
+    <arg name="gps0_topic" default="/okvis/gps"/>
+
+    <set_env name="OMP_NUM_THREADS" value="2"/>
+
+    <node pkg="okvis" exec="aero_vis_node" name="aero_vis" namespace="okvis">
+        <param name="event_sources" value="$(var event_sources)"/>
+        <param name="event_recording_dir" value="$(var event_recording_dir)"/>
+        <param name="config_filename" value="$(var config_filename)"/>
+        <param name="se_config_filename" value="$(var se_config_filename)"/>
+        <param name="imu_source" value="$(var imu_source)"/>
+        <param name="ros_to_event_offset" type="float" value="$(var ros_to_event_offset)"/>
+        <param name="lidar_wait_timeout" type="float" value="$(var lidar_wait_timeout)"/>
+        <param name="imu_propagated_state_publishing_rate" type="float" value="$(var imu_propagated_state_publishing_rate)"/>
+        <param name="csv_path" value="$(var csv_path)"/>
+        <param name="save_submap_meshes" value="$(var save_submap_meshes)"/>
+        <param name="event_bias_diff_on" type="int" value="$(var event_bias_diff_on)"/>
+        <param name="event_bias_diff_off" type="int" value="$(var event_bias_diff_off)"/>
+        <param name="event_max_rate_erc" type="int" value="$(var event_max_rate_erc)"/>
+        <param name="imu_rate" type="float" value="$(var imu_rate)"/>
+        <param name="trigger_long_pulse_threshold_us" type="int" value="$(var trigger_long_pulse_threshold_us)"/>
+        <param name="mesh_file" value="file://$(find-pkg-share okvis)/resources/meshes/$(var mesh)"/>
+
+        <remap from="/okvis/imu0" to="$(var imu0_topic)"/>
+        <remap from="/okvis/lidar" to="$(var lidar0_topic)"/>
+        <remap from="/okvis/gps" to="$(var gps0_topic)"/>
+    </node>
+
+    <node pkg="okvis" exec="okvis_submap_republisher" name="submap_mesh_republisher" namespace="okvis">
+        <param name="visual_mesh_topic" value="submap_visual_mesh"/>
+        <param name="object_table_topic" value="submap_object_table"/>
+        <param name="language_query_topic" value="/language_processor/embedding"/>
+        <param name="pose_graph_topic" value="pose_graph"/>
+        <param name="output_topic" value="okvis_submap_mesh"/>
+        <param name="republish_service" value="republish_submap_meshes"/>
+        <param name="mesh_cutoff_service" value="set_mesh_cutoff"/>
+        <param name="mesh_cutoff_z" type="float" value="$(var mesh_cutoff_z)"/>
+        <param name="qos_depth" type="int" value="256"/>
+    </node>
+
+    <node pkg="rviz2" exec="rviz2" name="rviz2" namespace="okvis" args="-d $(find-pkg-share okvis)/config/rviz2/rviz2_okvis2x_config.rviz" if="$(var rviz)"/>
+</launch>

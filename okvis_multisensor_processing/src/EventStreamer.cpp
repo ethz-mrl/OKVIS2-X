@@ -1,6 +1,27 @@
+/**
+ * AERO-VIS: Asynchronous Event-based Real-time Onboard Visual-Inertial SLAM
+ *
+ * Copyright (c) 2015, Autonomous Systems Lab / ETH Zurich
+ * Copyright (c) 2020, Smart Robotics Lab / Imperial College London
+ * Copyright (c) 2025, Mobile Robotics Lab / Technical University of Munich 
+ * and ETH Zurich
+ *
+ * SPDX-License-Identifier: BSD-3-Clause, see LICENESE file for details
+ */
+
+/**
+ * @file EventStreamer.cpp
+ * @brief Source file for EventStreamer class.
+ * @author Yannick Burkhardt
+ */
+
 #include <okvis/EventStreamer.hpp>
 
 #include <stdlib.h>
+#include <vector>
+#include <sstream>
+#include <map>
+#include <algorithm>
 #include <boost/filesystem.hpp>
 #include <glog/logging.h>
 
@@ -12,12 +33,25 @@
 #include <metavision/sdk/stream/synced_camera_system_builder.h>
 #include <metavision/sdk/stream/synced_camera_system_factory.h>
 
+#include <superevent/event_loaders.hpp>
+
 #include <okvis/ViInterface.hpp>
 #include <okvis/timing/Timer.hpp>
 
 namespace okvis{
 
-EventStreamer::EventStreamer(const std::vector<std::string>& args, 
+namespace {
+/// @brief Extracts a timestamp and the gyroscope and accelerometer readings from one line of an IMU csv. Fields may be
+/// separated by commas or by any amount of whitespace, and further columns (e.g. a magnetometer) are ignored.
+/// @return False if the line does not hold a full measurement, e.g. because it is a header or comment line.
+bool parseImuLine(std::string line, double& timestamp, Eigen::Vector3d& gyr, Eigen::Vector3d& acc) {
+    std::replace(line.begin(), line.end(), ',', ' ');
+    std::stringstream ss(line);
+    return static_cast<bool>(ss >> timestamp >> gyr[0] >> gyr[1] >> gyr[2] >> acc[0] >> acc[1] >> acc[2]);
+}
+}  // namespace
+
+EventStreamer::EventStreamer(const std::vector<std::string>& sources,
                              superevent::TSGenerator<superevent::SuperEventSettings::TSGenType>& tsGenRef,
                              bool useImu, const double eventReadingFreq,
                              const double cameraDelay, const std::string& recDir,
@@ -27,6 +61,7 @@ EventStreamer::EventStreamer(const std::vector<std::string>& args,
     , eventStreamingParams_{eventStreamingParams}
     , kEventReadingFreq_{eventReadingFreq}
     , tsGenerator_{tsGenRef}
+    , record_{recDir != ""}
     , useLiveImu_{useImu}
     , cameraDelayUs_{static_cast<int64_t>(cameraDelay * 1e6)}
     {
@@ -42,54 +77,50 @@ EventStreamer::EventStreamer(const std::vector<std::string>& args,
     // Set evt3 decoder to unsafe for max performance
     setenv("MV_FLAGS_EVT3_UNSAFE_DECODER", "1", 1);
 
-    for (const auto& arg : args) {
-        if (arg == "-r") {
-            // Recording flag
-            record_ = true;
-            continue;
-        }
-
+    // A recording carries timestamps relative to its own start; if the recorder wrote down the absolute time it
+    // started at, the time surfaces can be reported on that absolute clock instead (see below).
+    std::vector<std::string> rawPaths;
+    std::string imuPath;
+    for (const auto& src : sources) {
         char* p;
-        std::strtol(arg.c_str(), &p, 10);
+        std::strtol(src.c_str(), &p, 10);
         if (*p != 0) {
             // Did not parse the whole string as numbers -> filename
-            if (useLiveImu_ && &arg == &args.back()) {
-                // Last element must be path of IMU measurements
+            if (useLiveImu_ && &src == &sources.back()) {
+                // Last element must be path of IMU measurements; opened once the recordings' offsets are known
                 useLiveImu_ = false;
-                OKVIS_ASSERT_TRUE(Exception, (boost::filesystem::path(arg).extension().string() != ".raw"),
+                OKVIS_ASSERT_TRUE(Exception, (boost::filesystem::path(src).extension().string() != ".raw"),
                                   "Please provide IMU file path as last argument.")
-                imuReadingFile_.open(arg);
-                if (!imuReadingFile_.is_open()) {
-                    OKVIS_THROW(Exception, "Could not open IMU file: " + arg);
-                }
-                std::string line;
-                // skip header line
-                std::getline(imuReadingFile_, line);
-
-                // get start time
-                std::streampos startPos = imuReadingFile_.tellg();
-                std::getline(imuReadingFile_, line);
-                std::stringstream ss(line);
-                std::string token;
-                std::getline(ss, token, ',');
-                startTime_.fromNSec(std::stoull(token) * 1000L);
-                imuReadingFile_.seekg(startPos);
+                imuPath = src;
                 continue;
             }
-            builder.add_record_path(arg);
+            builder.add_record_path(src);
+            rawPaths.emplace_back(src);
         } else {
             // Serial number of event camera
             Metavision::SyncedCameraSystemFactory::LiveCameraParameters params;
-            params.serial_number = arg;
+            params.serial_number = src;
             builder.add_live_camera_parameters(params);
             realCameraUsed = true;
         }
         ++numCameras_;
     }
 
+    // Report the time surfaces on the recording's absolute clock, so that they line up with the timestamps the rest of
+    // the dataset (IMU readings, ground truth) uses.
+    const std::optional<int64_t> tOffsetMicrosec = superevent::readRawTOffsetMicrosec(rawPaths);
+    if (tOffsetMicrosec) {
+        LOG(INFO) << "Event recording starts at " << tOffsetMicrosec.value()
+                  << " us; reporting time surface timestamps on that clock.";
+        tsGenerator_.setEpochOffsetsMicrosec(std::vector<int64_t>(numCameras_, tOffsetMicrosec.value()));
+    }
+
+    if (!imuPath.empty()) {
+        openImuReadingFile(imuPath, tOffsetMicrosec);
+    }
+
     if (record_) {
         OKVIS_ASSERT_TRUE(std::invalid_argument, realCameraUsed, "Recoding existing files does not make sense!")
-        OKVIS_ASSERT_FALSE(std::invalid_argument, recDir=="", "Recoding directory must be set.")
         LOG(INFO) << "Recording to directory " << recDir;
         builder.set_record(true);
         builder.set_record_dir(recDir);
@@ -118,6 +149,8 @@ EventStreamer::EventStreamer(const std::vector<std::string>& args,
     auto &&[master, slaves] = builder.build();
     LOG(INFO) << "Master camera serial: " << master.get_camera_configuration().serial_number;
 
+    const std::optional<superevent::EventDownsampleParameters> downsample_params_opt = tsGenerator_.getDownsampleParameters();
+
     // Set biases, filters and activate external triggers
     if (realCameraUsed) {
         // Enable triggers for IMU sync
@@ -134,7 +167,6 @@ EventStreamer::EventStreamer(const std::vector<std::string>& args,
         }
 
         // Spatial downsampling via ROI lines
-        const std::optional<superevent::EventDownsampleParameters> downsample_params_opt = tsGenerator_.getDownsampleParameters();
         if (downsample_params_opt) {
             const auto downsample_params = downsample_params_opt.value();
             const int height = master.get_facility<Metavision::I_Geometry>().get_height();
@@ -185,9 +217,12 @@ EventStreamer::EventStreamer(const std::vector<std::string>& args,
                 slave.get_facility<Metavision::I_ROI>().enable(true);
             }
         }
+    } else if (downsample_params_opt && superevent::SuperEventSettings::kDownsamplingByDecimation) {
+        // Print warning that data must already be grid sampled
+        LOG(WARNING) << superevent::unmaskedDownsamplingWarning(downsample_params_opt.value());
     }
 
-    // This controls limits the max. time to read events and max. amount of events to read at once
+    // This limits the max. time to read events and max. amount of events to read at once
     const Metavision::timestamp kFramePeriodUs{static_cast<Metavision::timestamp>(std::round(1000000. / kEventReadingFreq_))};
     Metavision::Detail::ReslicingCondition slicing_condition = 
     Metavision::Detail::ReslicingCondition::make_mixed(kFramePeriodUs, kMaxEvents_);
@@ -351,7 +386,14 @@ void EventStreamer::retrieveEvents() {
             // In case of recorded IMU file, add measurements until event time
             std::lock_guard lock(mutex_);
             okvis::TimerSwitchable imuUpdateFromFile("0.3.1 Update IMU from file");
-            imuCallbackFromFileUntilTimeUs(slice.master_events->back().t);
+            // the slice timestamps count from the start of the recording, the IMU file may be on an absolute clock
+            int64_t tEndSliceUs = slice.master_events->empty() ? -1 : slice.master_events->back().t;
+            for (const auto& slice_slave : slice.slave_events) {
+                if (!slice_slave->empty()) {
+                    tEndSliceUs = std::max(tEndSliceUs, slice_slave->back().t);
+                }
+            }
+            imuCallbackFromFileUntilTimeUs(tEndSliceUs + eventToImuClockOffsetUs_);
             imuUpdateFromFile.stop();
         } else if (useLiveImu_) {
             okvis::TimerSwitchable imuBufferUpdate("0.3.1 Update IMU buffer");
@@ -458,6 +500,10 @@ okvis::Time EventStreamer::processEventChunk() {
     if(!tsGenerator_.wasTsUpdated()) {
         LOG(WARNING) << "Waiting for time surface to be updated to avoid inference duplication.";
         while(!tsGenerator_.wasTsUpdated()) {
+            if (!streaming_) {
+                // Streaming stopped (end of the recording, or a shutdown request)
+                return okvis::Time{0};
+            }
             std::this_thread::sleep_for(std::chrono::microseconds(10));
         }
     }
@@ -474,6 +520,11 @@ okvis::Time EventStreamer::processEventChunk() {
     if (useLiveImu_ || imuReadingFile_.is_open()) {
         // Block until newer IMU reading was added
         while (tImuCurrent_ < tCurrent_) {
+            if (!streaming_) {
+                // nothing will advance the IMU time any more
+                tsGenerator_.freezeTsPreparation(false);
+                return okvis::Time{0};
+            }
             std::this_thread::sleep_for(std::chrono::microseconds(1));
         }
     }
@@ -590,44 +641,87 @@ bool EventStreamer::writeImuDataCallback(const okvis::Time& t, const Eigen::Vect
     return true;
 }
 
+void EventStreamer::openImuReadingFile(const std::string& path,
+                                       const std::optional<int64_t>& recordingTOffsetMicrosec) {
+    imuReadingFile_.open(path);
+    if (!imuReadingFile_.is_open()) {
+        OKVIS_THROW(Exception, "Could not open IMU file: " + path)
+    }
+
+    // Skip however many header or comment lines the file carries: the first line holding a full measurement is where
+    // the data starts.
+    std::string line;
+    double firstTimestamp{0.0};
+    Eigen::Vector3d gyr;
+    Eigen::Vector3d acc;
+    std::streampos firstDataPos = imuReadingFile_.tellg();
+    bool haveData = false;
+    while (std::getline(imuReadingFile_, line)) {
+        if (parseImuLine(line, firstTimestamp, gyr, acc)) {
+            haveData = true;
+            break;
+        }
+        firstDataPos = imuReadingFile_.tellg();
+    }
+    OKVIS_ASSERT_TRUE(Exception, haveData,
+                      "no IMU measurements found in " << path << "; expected lines of \"timestamp gx gy gz ax ay az\", "
+                                                      << "separated by commas or whitespace")
+
+    // Infer the timestamp unit from the magnitude, by comparing against the time the event recording started at. Any
+    // other unit than the ones below would be unusual enough to warrant being explicit about it in the dataset.
+    imuT2NsFactor_ = 1'000L;
+    eventToImuClockOffsetUs_ = 0L;
+    if (recordingTOffsetMicrosec && firstTimestamp > 0.0) {
+        const std::map<int64_t, std::string> candidates{
+            {1'000'000'000L, "seconds"}, {1'000'000L, "milliseconds"}, {1'000L, "microseconds"}, {1L, "nanoseconds"}};
+        const long double referenceNs = static_cast<long double>(*recordingTOffsetMicrosec) * 1'000.0L;
+        for (const auto& candidate : candidates) {
+            const long double ratio = static_cast<long double>(firstTimestamp) * candidate.first / referenceNs;
+            if (ratio < 2.0L && ratio > 0.5L) {
+                imuT2NsFactor_ = candidate.first;
+                // The readings are timestamped on the same absolute clock as the recording rather than relative to its
+                // start, so the event timestamps have to be lifted onto that clock before comparing the two.
+                eventToImuClockOffsetUs_ = *recordingTOffsetMicrosec;
+                LOG(INFO) << "Inferred the IMU timestamps in " << path << " as absolute, in " << candidate.second
+                          << ".";
+                break;
+            }
+        }
+    }
+    if (eventToImuClockOffsetUs_ == 0L) {
+        LOG(INFO) << "Assuming the IMU timestamps in " << path
+                  << " are in microseconds, relative to the start of the event recording.";
+    }
+
+    okvis::Time startTimeImu;
+    startTimeImu.fromNSec(static_cast<uint64_t>(imuFileTimestampToNs(firstTimestamp)));
+    startTime_ = std::max(startTime_, startTimeImu);
+    imuReadingFile_.seekg(firstDataPos);
+}
+
 void EventStreamer::imuCallbackFromFileUntilTimeUs(const int64_t maxTUs) {
     // This actually returns one measurement after the specified time (which is intended)
     std::string line;
     auto prevPos = imuReadingFile_.tellg();
     while (std::getline(imuReadingFile_, line)) {
-        std::stringstream ss(line);
-        std::string token;
-
-        // timestamp
-        if (!std::getline(ss, token, ',')) {
+        double timestamp{0.0};
+        Eigen::Vector3d gyr;
+        Eigen::Vector3d acc;
+        if (!parseImuLine(line, timestamp, gyr, acc)) {
             continue; // malformed line, skip
         }
-        const int64_t tUs = std::stoull(token);
+        const int64_t tNs = imuFileTimestampToNs(timestamp);
 
-        if (tUs > maxTUs) {
+        if (tNs / 1'000L > maxTUs) {
             imuReadingFile_.seekg(prevPos);
             return;
         }
 
-        // gx, gy, gz
-        double gx, gy, gz;
-        std::getline(ss, token, ','); gx = std::stod(token);
-        std::getline(ss, token, ','); gy = std::stod(token);
-        std::getline(ss, token, ','); gz = std::stod(token);
-        auto gyr = Eigen::Vector3d(gx, gy, gz);
-
-        // ax, ay, az
-        double ax, ay, az;
-        std::getline(ss, token, ','); ax = std::stod(token);
-        std::getline(ss, token, ','); ay = std::stod(token);
-        std::getline(ss, token, ','); az = std::stod(token);
-        auto acc = Eigen::Vector3d(ax, ay, az);
-
         // Write callbacks
         if (tImuCurrent_.toNSec() == 0) {
-            tImuStart_.fromNSec(tUs * 1000L);
+            tImuStart_.fromNSec(tNs);
         }
-        tImuCurrent_.fromNSec(tUs * 1000L);
+        tImuCurrent_.fromNSec(tNs);
         for (auto &imuCallback : imuCallbacks_) {
             imuCallback(tImuCurrent_, acc, gyr);
         }

@@ -67,16 +67,8 @@ void ThreadedSlam::init()
   const size_t numCameras = parameters_.nCameraSystem.numCameras();
   shutdown_ = false;
 
-  Eigen::Vector2i imageDimension;
-  imageDimension << parameters_.nCameraSystem.cameraGeometry(0)->imageWidth(), parameters_.nCameraSystem.cameraGeometry(0)->imageHeight();
-  for (size_t idx=1; idx<numCameras; ++idx) {
-    assert(imageDimension[0] == parameters_.nCameraSystem.cameraGeometry(idx)->imageWidth()
-        && imageDimension[1] == parameters_.nCameraSystem.cameraGeometry(idx)->imageHeight()
-        && "All cameras must have the same resolution. Please check your config file.");
-  }
 
   // setup frontend
-  frontend_.setImageDimension(imageDimension);
   frontend_.setSuperEventParameters(parameters_.frontend.super_event);
   frontend_.setBriskDetectionOctaves(size_t(parameters_.frontend.octaves));
   frontend_.setBriskDetectionThreshold(parameters_.frontend.detection_threshold);

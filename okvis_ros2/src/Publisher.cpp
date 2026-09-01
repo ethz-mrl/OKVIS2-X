@@ -29,6 +29,7 @@
 #include <okvis/FrameTypedefs.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 /// \brief okvis Main namespace of this package.
@@ -173,6 +174,17 @@ bool Publisher::realtimePredictAndPublish(const okvis::Time& stamp,
   return true;
 }
 
+void Publisher::setTimeOffset(double offsetSec) {
+  timeOffsetNSec_.store(static_cast<int64_t>(std::llround(offsetSec * 1.0e9)));
+  RCLCPP_INFO(node_->get_logger(),
+              "Publishing with a time offset of %f s added to the okvis timestamps.", offsetSec);
+}
+
+rclcpp::Time Publisher::toRosTime(const okvis::Time & timestamp) const {
+  const int64_t nsec = static_cast<int64_t>(timestamp.toNSec()) + timeOffsetNSec_.load();
+  return rclcpp::Time(std::max<int64_t>(0, nsec));
+}
+
 void Publisher::publishEstimatorUpdate(
   const State& state, const TrackingState & trackingState,
   std::shared_ptr<const AlignedMap<StateId, State>> updatedStates,
@@ -182,7 +194,7 @@ void Publisher::publishEstimatorUpdate(
   trajectoryOutput_.processState(state, trackingState, updatedStates, landmarks);
 
   // pose
-  rclcpp::Time t(state.timestamp.sec, state.timestamp.nsec); // Header timestamp.
+  rclcpp::Time t = toRosTime(state.timestamp); // Header timestamp.
   const okvis::kinematics::Transformation T_WS = state.T_WS;
   const kinematics::Transformation T_SB = T_BS_.inverse();
   const okvis::kinematics::Transformation T_WB = T_WS * T_SB;
@@ -577,8 +589,7 @@ void Publisher::publishFieldSliceAsCallback(
   const kinematics::Transformation T_KW = T_WK.inverse();
   const Eigen::Matrix4f T_WK_e = T_WK.T().cast<float>();
   auto msg = std::make_shared<visualization_msgs::msg::Marker>();
-  msg->header.stamp.sec = latest_state.timestamp.sec;
-  msg->header.stamp.nanosec = latest_state.timestamp.nsec;
+  msg->header.stamp = toRosTime(latest_state.timestamp);
   msg->header.frame_id = "world";
   msg->ns = "field_slice";
   msg->id = 0;
@@ -664,7 +675,7 @@ void Publisher::publishAlignmentPointsAsCallback(const okvis::Time& timestamp, c
   pcl::PointCloud<pcl::PointXYZRGB> alignPoints; // Point cloud for matched points.
   alignPoints.reserve(alignPointCloud.size());
 
-  rclcpp::Time t(timestamp.sec, timestamp.nsec); // Header timestamp.
+  rclcpp::Time t = toRosTime(timestamp); // Header timestamp.
 
   // transform points into custom world frame:
   /// \todo properly from ros params -- also landmark thresholds below
@@ -708,7 +719,7 @@ void Publisher::publishMultisessionCallback(const okvis::Time& timestamp, const 
   // Publish the offline map only once.
   // Please note that this won't be rendered again with the up-to-date /tf in rviz,
   // since this was already published in the past.
-  rclcpp::Time t(timestamp.sec, timestamp.nsec);
+  rclcpp::Time t = toRosTime(timestamp);
   if (!isMapPublished_ && tgt.size() > 0) {
     // Convert target pointcloud.
     pcl::PointCloud<pcl::PointXYZRGB> tgtCloud;
@@ -782,7 +793,7 @@ void Publisher::publishMultisessionCallback(const okvis::Time& timestamp, const 
 void Publisher::publishRealTimePropagation(const okvis::Time& time, const Eigen::Vector3d& position, const Eigen::Quaterniond& orientation, 
                                            const Eigen::Vector3d& linear_velocity, const Eigen::Vector3d& angular_velocity)
 {
-  rclcpp::Time t(time.sec, time.nsec);
+  rclcpp::Time t = toRosTime(time);
   
   // publish odometry
   auto odometryMsg = std::make_shared<nav_msgs::msg::Odometry>();  // Odometry message.

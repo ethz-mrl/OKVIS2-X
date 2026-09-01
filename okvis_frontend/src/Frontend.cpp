@@ -156,7 +156,6 @@ Frontend::Frontend(size_t numCameras, std::string dBowVocDir, size_t numEventCam
     : isInitialized_(false),
       numCameras_(numCameras),
       numEventCameras_(numEventCameras),
-      imageDimension_(-1, -1),
       briskDetectionOctaves_(0),
       briskDetectionThreshold_(40.0),
       briskDetectionAbsoluteThreshold_(200.0),
@@ -2846,17 +2845,22 @@ cv::Mat Frontend::drawLoopclosureLandmarks(const MultiFrame& frame, const std::s
 
 void Frontend::initialiseSuperEvent() {
 #ifdef OKVIS_HAVE_SUPEREVENT
-  // Check if image dimension is set
-  if (imageDimension_[0] <= 0 && imageDimension_[1] <= 0) {
-    LOG(INFO) << "Skipping SuperEvent initialization, image dimension not set.";
+  if (superEventParameters_.spatial_resolution[0] <= 0 || superEventParameters_.spatial_resolution[1] <= 0) {
+    LOG(INFO) << "Skipping SuperEvent initialization, spatial resolution not set.";
     return;
   }
-  const cv::Size2i superevent_shape{imageDimension_[0], imageDimension_[1]};
+  const cv::Size2i superevent_shape{superEventParameters_.spatial_resolution[0],
+                                    superEventParameters_.spatial_resolution[1]};
+  std::optional<cv::Size2i> event_stream_resolution_in = std::nullopt;
+  if (superevent_shape.width  < superEventParameters_.resolution_before_downsampling[0] ||
+      superevent_shape.height < superEventParameters_.resolution_before_downsampling[1]) {
+    event_stream_resolution_in.emplace(superEventParameters_.resolution_before_downsampling[0],
+                                       superEventParameters_.resolution_before_downsampling[1]);
+  }
   eventFeatureDetectorAndDescriptorPtr_ = std::make_shared<superevent::SuperEvent>(superevent_shape, 2,
                                                                                    superEventParameters_.detection_threshold,
                                                                                    superEventParameters_.max_num_keypoints,
-                                                                                   cv::Size2i(superEventParameters_.resolutionBeforeDownsampling[0],
-                                                                                   superEventParameters_.resolutionBeforeDownsampling[1]));
+                                                                                   event_stream_resolution_in);
 #else
   superevent::throwMissingSuperEvent();
 #endif

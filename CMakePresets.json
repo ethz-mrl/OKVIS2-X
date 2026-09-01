@@ -93,6 +93,13 @@
         "HAVE_OPENEB": "OFF",
         "HAVE_H5CPP": "OFF"
       }
+    },
+    {
+      "name": "event-ros2",
+      "inherits": "event",
+      "cacheVariables": {
+        "BUILD_ROS2": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -129,6 +136,11 @@
     {
       "name": "event-minimal",
       "configurePreset": "event-minimal",
+      "jobs": 0
+    },
+    {
+      "name": "event-ros2",
+      "configurePreset": "event-ros2",
       "jobs": 0
     },
     {
