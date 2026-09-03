@@ -853,10 +853,8 @@ protected:
     std::map<StateId, TwoPoseConstLink> twoPoseConstLinks; ///< All pose graph edges (const).
     std::map<StateId, RelativePoseLink> relativePoseLinks; ///< All relative pose graph edges.
     std::vector<GpsFactor> GpsFactors; ///< All GPS factors
-    // ToDo: how to store  submap alignment factors for two states
-    std::vector<::ceres::ResidualBlockId> mapResIds;
-    std::vector<SubmapAlignmentFactor> submapReferenceLinks;
-    std::vector<SubmapAlignmentFactor> submapLinks;
+    std::vector<::ceres::ResidualBlockId> mapResIds; ///< Bookkeeping for submap alignment factors (always for the later state in the graph)
+    std::vector<SubmapAlignmentFactor> submapLinks; ///< All submap alignment factors
     size_t gpsMode; ///< Status of GPS (Re-)Initialization.
     std::vector<::ceres::ResidualBlockId> multisessionExtrinsicResIds; ///< bookkeeping for final-BA.
 
