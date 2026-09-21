@@ -17,6 +17,8 @@
 
 #include <okvis/ImuStreamer.hpp>
 #include <okvis/Time.hpp>
+#include <cerrno>
+#include <cstring>
 #include <fcntl.h>
 #include <unistd.h>
 #include <termios.h>
@@ -67,9 +69,10 @@ bool ImuStreamer::startStreaming() {
     tty.c_iflag &= ~(IXON | IXOFF | IXANY | ICRNL);
     tty.c_oflag &= ~OPOST;
     
-    // block until at least 1 byte
-    tty.c_cc[VMIN]  = 1;
-    tty.c_cc[VTIME] = 0;
+    // Return as soon as a byte is there, but time out after 100 ms so that the processing thread
+    // keeps re-checking streaming_ and stopStreaming() can join it even if the IMU goes quiet.
+    tty.c_cc[VMIN]  = 0;
+    tty.c_cc[VTIME] = 1;
     
     tcsetattr(fd_, TCSANOW, &tty);  
 
@@ -82,12 +85,15 @@ bool ImuStreamer::startStreaming() {
 bool ImuStreamer::stopStreaming() {
     // Stop the pipeline
     streaming_ = false;
-    if(processingThread_.joinable()) {
+    const bool wasStreaming = processingThread_.joinable();
+    if (wasStreaming) {
         processingThread_.join();
-        close(fd_);
-        return true;
     }
-    return false;
+    if (fd_ != -1) {
+        close(fd_);
+        fd_ = -1;
+    }
+    return wasStreaming;
 }
 
 void ImuStreamer::processing() {
@@ -99,7 +105,18 @@ void ImuStreamer::processing() {
     bool initialized = false;
     LOG(INFO) << "Initializing IMU communication.";
     
-    while (streaming_ && read(fd_, &b, 1) == 1) {
+    while (streaming_) {
+        const ssize_t numRead = read(fd_, &b, 1);
+        if (numRead == 0) {
+            continue;  // VTIME timeout, re-check streaming_
+        }
+        if (numRead < 0) {
+            if (errno == EINTR || errno == EAGAIN) {
+                continue;
+            }
+            LOG(ERROR) << "Failed to read from IMU: " << strerror(errno);
+            break;
+        }
         if (paused_) {
             continue;
         }

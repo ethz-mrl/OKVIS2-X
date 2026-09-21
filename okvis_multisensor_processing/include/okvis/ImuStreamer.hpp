@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <deque>
@@ -87,11 +88,12 @@ protected: // allows inheritance for unit testing
     const Eigen::Matrix3d M_g_inv_{Eigen::Matrix3d::Identity()};
 
     bool use_imu_ = true;
-    bool streaming_ = false;
+    /// @brief Cleared by stopStreaming() and polled by the processing thread, so it has to be atomic.
+    std::atomic<bool> streaming_{false};
     std::atomic<bool> paused_ = false;
     std::thread processingThread_;
 
-    int fd_;
+    int fd_{-1};  ///< Serial port, -1 while closed.
     uint8_t buf_[kPayloadSize_];
 
     std::mutex mutex_;

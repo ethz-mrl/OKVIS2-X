@@ -248,6 +248,27 @@ void EventStreamer::clearAllQueues() {
     extTriggerDeque_.clear();
 }
 
+bool EventStreamer::triggersEmpty() {
+    std::lock_guard lock(mutex_);
+    return extTriggerDeque_.empty();
+}
+
+bool EventStreamer::frontTrigger(ExtTrigger& trigger) {
+    std::lock_guard lock(mutex_);
+    if (extTriggerDeque_.empty()) {
+        return false;
+    }
+    trigger = extTriggerDeque_.front();
+    return true;
+}
+
+void EventStreamer::popTrigger() {
+    std::lock_guard lock(mutex_);
+    if (!extTriggerDeque_.empty()) {
+        extTriggerDeque_.pop_front();
+    }
+}
+
 bool EventStreamer::startStreaming() {
     // Start thread
     streaming_ = true;
@@ -266,7 +287,7 @@ bool EventStreamer::startStreaming() {
         LOG(INFO) << "Connected to IMU.";
 
         LOG(INFO) << "Waiting for event cameras to send data.";
-        while (extTriggerDeque_.empty()) {
+        while (triggersEmpty()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         LOG(INFO) << "Connected to event cameras.";
@@ -276,23 +297,23 @@ bool EventStreamer::startStreaming() {
 
         // Sync sensor by finding first long pulse
         // Wait for new data to arrive
-        while (extTriggerDeque_.empty() || imuStreamerPtr_->isEmpty()) {
+        ExtTrigger trigger;
+        while (!frontTrigger(trigger) || imuStreamerPtr_->isEmpty()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
 
         // Get initial estimate
-        double mostRecentTriggerTimeSec = static_cast<double>(extTriggerDeque_.front().first) / 1e6;
+        double mostRecentTriggerTimeSec = static_cast<double>(trigger.first) / 1e6;
         double initialGuessForclockOffsetSec_ = mostRecentTriggerTimeSec - imuStreamerPtr_->getFront().t.toSec();
 
         LOG(INFO) << "Synchronizing IMU sensor with cameras. Initial estimate of clock offset is " << initialGuessForclockOffsetSec_ << " s.";
         while (!imuInSync_) {
-            while (!extTriggerDeque_.empty()) {
-                if (extTriggerDeque_.front().second) {
+            while (frontTrigger(trigger)) {
+                if (trigger.second) {
                     // Long pulse found
                     break;
                 }
-                std::lock_guard lock(mutex_);
-                extTriggerDeque_.pop_front();
+                popTrigger();
             }
             while (!imuStreamerPtr_->isEmpty()) {
                 ImuReading imuReading = imuStreamerPtr_->getFront();
@@ -301,10 +322,10 @@ bool EventStreamer::startStreaming() {
                 }
                 imuStreamerPtr_->popFront();
             }
-            if (!extTriggerDeque_.empty() && !imuStreamerPtr_->isEmpty()
-                && extTriggerDeque_.front().second && imuStreamerPtr_->getFront().longPulse) {
+            if (frontTrigger(trigger) && !imuStreamerPtr_->isEmpty()
+                && trigger.second && imuStreamerPtr_->getFront().longPulse) {
                 // Long pulses found in both streams
-                double extTriggerTimeSec = static_cast<double>(extTriggerDeque_.front().first) * 1e-6;
+                double extTriggerTimeSec = static_cast<double>(trigger.first) * 1e-6;
                 clockOffsetSec_ = extTriggerTimeSec - imuStreamerPtr_->getFront().t.toSec();
                 if (std::abs(clockOffsetSec_ - initialGuessForclockOffsetSec_) > 0.5) {  // one long pulse per second
                     LOG(INFO) << "Found long pulses, but they seem to not match. IMU time: " << imuStreamerPtr_->getFront().t
@@ -316,8 +337,7 @@ bool EventStreamer::startStreaming() {
                         imuStreamerPtr_->popFront();
                     } else {
                         LOG(INFO) << "Dropping external trigger to find matching long pulse received later.";
-                        std::lock_guard lock(mutex_);
-                        extTriggerDeque_.pop_front();
+                        popTrigger();
                     }
                 } else {
                     imuInSync_ = true;
@@ -590,7 +610,6 @@ std::optional<ImuReading> EventStreamer::getSyncedImuMeasurement() {
         else if (extTrigger.second) {
             if (extTriggerTimeSec - imuReading.t.toSec() < clockOffsetSec_) {
                 LOG(WARNING) << "Missed IMU measurement with long pulse at time " << extTriggerTimeSec;
-                std::lock_guard lock(mutex_);
                 extTriggerDeque_.pop_front();
                 return std::nullopt;
             } else {
@@ -602,7 +621,6 @@ std::optional<ImuReading> EventStreamer::getSyncedImuMeasurement() {
         } else {
             if (extTriggerTimeSec - imuReading.t.toSec() < clockOffsetSec_) {
                 LOG(WARNING) << "Missed IMU measurement at time " << extTriggerTimeSec;
-                std::lock_guard lock(mutex_);
                 extTriggerDeque_.pop_front();
                 return std::nullopt;
             } else {
@@ -616,7 +634,6 @@ std::optional<ImuReading> EventStreamer::getSyncedImuMeasurement() {
         // No long pulse
         if (extTriggerTimeSec - imuReading.t.toSec() < clockOffsetSec_ - syncParams_.imuHalfPeriodSec) {
             LOG(WARNING) << "Missed IMU measurement at time " << extTriggerTimeSec;
-            std::lock_guard lock(mutex_);
             extTriggerDeque_.pop_front();
             return std::nullopt;
         } else if (extTriggerTimeSec - imuReading.t.toSec() > clockOffsetSec_ + syncParams_.imuHalfPeriodSec) {

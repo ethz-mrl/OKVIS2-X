@@ -37,14 +37,14 @@ namespace okvis {
 /// @brief Struct that contains all the camera calibration information.
 struct CameraCalibration {
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
-  okvis::kinematics::Transformation T_SC;                    ///< Transformation from camera to sensor (IMU) frame.
-  Eigen::Vector2i imageDimension;                            ///< Image dimension (after downsampling). [pixels]
-  Eigen::Vector2i eventStreamResolutionBeforeDownsampling;   ///< Event stream resolution dimension (before downsampling). [pixels]
-  Eigen::VectorXd distortionCoefficients;                    ///< Distortion Coefficients.
-  Eigen::Vector2d focalLength;                               ///< Focal length.
-  Eigen::Vector2d principalPoint;                            ///< Principal point.
-  std::string cameraModel;                                   ///< camera model. ('pinhole' 'eucm')
-  Eigen::Vector2d eucmParameters;                            ///< alpha, beta eucm parameters
+  okvis::kinematics::Transformation T_SC;                         ///< Transformation from camera to sensor (IMU) frame.
+  Eigen::Vector2i imageDimension{0, 0};                           ///< Image dimension (after downsampling). [pixels]
+  Eigen::Vector2i eventStreamResolutionBeforeDownsampling{0, 0};  ///< Event stream resolution dimension (before downsampling). [pixels]
+  Eigen::VectorXd distortionCoefficients;                         ///< Distortion Coefficients.
+  Eigen::Vector2d focalLength;                                    ///< Focal length.
+  Eigen::Vector2d principalPoint;                                 ///< Principal point.
+  std::string cameraModel;                                        ///< camera model. ('pinhole' 'eucm')
+  Eigen::Vector2d eucmParameters;                                 ///< alpha, beta eucm parameters
 
   /// \brief Distortion type. ('radialtangential' 'radialtangential8' 'equdistant')
   std::string distortionType;
@@ -135,7 +135,7 @@ struct FrontendParameters {
   bool reprojection_outlier_rejection{true}; ///< Second optimization after outlier removal
   bool ransac_outlier_rejection{true}; ///< Use ransac to remove outliers
   double ransac_min_inlier_ratio{0.7}; ///< Minimal allowed ration of valid matches
-  SuperEventParameters super_event; ///< Parameters for event-based keypoint detection
+  SuperEventParameters super_event{}; ///< Parameters for event-based keypoint detection
 };
 
 /**

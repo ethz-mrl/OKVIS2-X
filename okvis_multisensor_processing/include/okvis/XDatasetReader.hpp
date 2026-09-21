@@ -52,11 +52,8 @@ namespace okvis {
  * invocation; this set must contain all frame cameras used for SLAM. Frames of all other cameras are delivered
  * individually.
  *
- * The estimator only processes a frame once the IMU covers it by imuTemporalOverlap and blocks the reader until then,
- * so the IMU is streamed up to frame + imu_lookahead first, across IMU dropouts if need be.
- * Since the estimator only processes a slice once the IMU covers it by imuTemporalOverlap, while the reader cannot
- * stream any IMU afterwards (the next batchUpdate() blocks until the frontend consumed the previous time surface), the
- * IMU is streamed up to slice + imu_lookahead before a slice is delivered, across IMU dropouts if need be.
+ * The estimator only processes a frame or event slice once the IMU covers it by imuTemporalOverlap and blocks the
+ * reader until then, so the IMU is streamed up to frame + imu_lookahead first, across IMU dropouts if need be.
  *
  * Event cameras (nCameraSystem.cameraType(i).isEvent) are read through the superevent event loaders instead of a
  * cam<i>/data.csv, and are sliced at camera_parameters.event_slicing_frequency. Event cameras that are not used for
@@ -237,8 +234,9 @@ class XDatasetReader : public DatasetReaderBase {
   /// registering a timer concurrently with the timing output is not thread safe.
   static constexpr const char* event_reading_timer_tag_ = "0.1 Event reading";
 
-  okvis::Duration imu_lookahead_{0.0}; /**< duration the IMU has to cover a frame or event slice before it is delivered */
+  okvis::Duration imu_lookahead_{0.0}; /**< duration the IMU has to cover a frame or slice before it is delivered */
   okvis::Time last_imu_timestamp_{};   /**< timestamp of the IMU measurement streamed last */
+  okvis::Time imu_stream_start_{};     /**< IMU before this is dropped rather than streamed, see openEventStreams() */
 
   double event_slicing_frequency_{0.0};   /**< rate [Hz] at which the event stream is sliced */
   int64_t event_slice_increment_us_{0L};  /**< duration [us] between two event slices */

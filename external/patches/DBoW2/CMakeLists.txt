@@ -15,7 +15,7 @@ add_library(${PROJECT_NAME}
   src/ScoringObject.cpp
 )
 target_include_directories(${PROJECT_NAME}
-  PUBLIC
+  SYSTEM PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/DBoW2>

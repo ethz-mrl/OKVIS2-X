@@ -570,7 +570,6 @@ bool ViParametersReader::getCalibrationViaConfig(
       if((std::string)((*it)["cam_model"]) == "pinhole"){
         cv::FileNode T_SC_node = (*it)["T_SC"];
         cv::FileNode imageDimensionNode = (*it)["image_dimension"];
-        cv::FileNode eventStreamResolutionDownsampledNode = (*it)["downsample_event_stream_resolution_to"];  // optional input
         cv::FileNode distortionCoefficientNode = (*it)["distortion_coefficients"];
         cv::FileNode focalLengthNode = (*it)["focal_length"];
         cv::FileNode principalPointNode = (*it)["principal_point"];
@@ -583,12 +582,7 @@ bool ViParametersReader::getCalibrationViaConfig(
                 T_SC_node[12], T_SC_node[13], T_SC_node[14], T_SC_node[15];
         calib.T_SC = kinematics::Transformation(T_SC);
 
-        calib.eventStreamResolutionBeforeDownsampling << imageDimensionNode[0], imageDimensionNode[1];
-        if ((*it)["downsample_event_stream_resolution_to"].size() == 2) {
-          calib.imageDimension << eventStreamResolutionDownsampledNode[0], eventStreamResolutionDownsampledNode[1];
-        } else {
-          calib.imageDimension = calib.eventStreamResolutionBeforeDownsampling;
-        }
+        calib.imageDimension << imageDimensionNode[0], imageDimensionNode[1];
         calib.distortionCoefficients.resize(int(distortionCoefficientNode.size()));
         for(int i=0; i<int(distortionCoefficientNode.size()); ++i) {
           calib.distortionCoefficients[i] = distortionCoefficientNode[i];
@@ -665,6 +659,14 @@ bool ViParametersReader::getCalibrationViaConfig(
           }
         }
       }
+      // Optional event stream downsampling
+      calib.eventStreamResolutionBeforeDownsampling = calib.imageDimension;
+      cv::FileNode eventStreamResolutionDownsampledNode = (*it)["downsample_event_stream_resolution_to"];
+      if (eventStreamResolutionDownsampledNode.size() == 2) {
+        calib.imageDimension << eventStreamResolutionDownsampledNode[0],
+                                eventStreamResolutionDownsampledNode[1];
+      }
+
       if(calib.eventStreamResolutionBeforeDownsampling[0] != calib.imageDimension[0] ||
          calib.eventStreamResolutionBeforeDownsampling[1] != calib.imageDimension[1]){
         OKVIS_ASSERT_TRUE(Exception, 

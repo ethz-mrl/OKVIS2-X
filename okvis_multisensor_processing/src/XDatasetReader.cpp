@@ -101,12 +101,6 @@ XDatasetReader::XDatasetReader(const std::filesystem::path& path, const Duration
     }
   }
 
-  if (imu_flag_) {
-    // The estimator only processes a frame once the IMU covers its (delay corrected) timestamp by
-    // imuTemporalOverlap, so the reader streams the IMU that far ahead before delivering one.
-    imu_lookahead_ = okvis::Duration(std::max(0.0, okvis::imuTemporalOverlap - parameters.camera.image_delay));
-  }
-
   event_flag_ = !used_event_cams_.empty();
   if (event_flag_) {
 #ifdef OKVIS_HAVE_SUPEREVENT
@@ -121,14 +115,17 @@ XDatasetReader::XDatasetReader(const std::filesystem::path& path, const Duration
     // that far ahead of a slice before delivering it, since it cannot stream any IMU while waiting for the slice to be
     // consumed: the next batchUpdate() blocks until the frontend has consumed the previous time surface.
     okvis::imuTemporalOverlap = 2.0 / event_slicing_frequency_;
-    if (imu_flag_) {
-      imu_lookahead_ = okvis::Duration(okvis::imuTemporalOverlap);
-    }
 #else
     OKVIS_THROW(Exception,
                 "event cameras are configured, but okvis was built without event support "
                 "(re-configure with -DBUILD_EVENT_SUPPORT=ON)")
 #endif
+  }
+
+  if (imu_flag_) {
+    // The estimator only processes a frame or event slice once the IMU covers its (delay corrected) timestamp by
+    // imuTemporalOverlap, so the reader streams the IMU that far ahead before delivering one.
+    imu_lookahead_ = okvis::Duration(std::max(0.0, okvis::imuTemporalOverlap - parameters.camera.image_delay));
   }
 }
 
@@ -231,6 +228,12 @@ bool XDatasetReader::openImuFile() {
   imu_t2ns_factor_ = inferImuT2NsFactor(info.last_timestamp, imu_reference_ns_);
   imu_first_timestamp_.fromNSec(
       static_cast<uint64_t>(static_cast<long double>(info.first_timestamp) * imu_t2ns_factor_));
+  if (imu_first_timestamp_ < imu_stream_start_) {
+    // the IMU reaching the estimator is the one actually streamed, which the event slice delivery relies on
+    LOG(INFO) << "Dropping the first " << (imu_stream_start_ - imu_first_timestamp_).toSec()
+              << " s of IMU data: it precedes the first event slice.";
+    imu_first_timestamp_ = imu_stream_start_;
+  }
 
   return true;
 }
@@ -371,6 +374,11 @@ bool XDatasetReader::openEventStreams() {
   // the event streams only start once all of them have data
   event_start_time_us_ = event_loader_->getStartTimeMicrosec();
   next_event_slice_us_ = event_start_time_us_ + event_slice_increment_us_;
+
+  // The estimator cannot initialise before the first event slice, so IMU preceding it is of no use
+  const int64_t imu_startup_margin_ns = static_cast<int64_t>(2.0 * okvis::imuTemporalOverlap * 1e9);
+  imu_stream_start_.fromNSec(
+      static_cast<uint64_t>(std::max<int64_t>(0L, next_event_slice_us_ * 1'000L - imu_startup_margin_ns)));
 
   // the last timestamp of the events is unknown upfront for some encodings (e.g. .raw)
   const std::optional<int64_t> end_time_us = event_loader_->getEndTimeMicrosec();
@@ -928,6 +936,9 @@ void XDatasetReader::processNextDepthData() {
 
 void XDatasetReader::processNextImuData() {
   OKVIS_ASSERT_TRUE(Exception, imu_flag_, "IMU flag not set.")
+  if (next_imu_data_.timestamp < imu_stream_start_) {
+    return;  // IMU preceding the first event slice, see openEventStreams()
+  }
   if (next_imu_data_.timestamp - first_timestamp_ + okvis::Duration(image_delay_s_) <= delta_t_) {
     return;
   }

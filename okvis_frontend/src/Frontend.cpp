@@ -437,9 +437,9 @@ bool Frontend::verifyRecognisedPlace(const Estimator &estimator,
           for (size_t k = 0; k < K; ++k) {
             float dist;
             if (frameType == Frame::FrameType::Events)  {
-              dist = superevent::cos_distance(
+              dist = static_cast<float>(superevent::cos_distance(
                   ddata + descByteLen * k,
-                  descriptors.at(iter->first)[i]);
+                  descriptors.at(iter->first)[i]));
             } else {
               dist = brisk::Hamming::PopcntofXORed(
                   ddata + descByteLen * k,
@@ -1074,7 +1074,7 @@ bool Frontend::dataAssociationAndInitialization(
       }
     }
     // if keyframe, we add to relocalisation database
-    if(*asKeyframe) {
+    if(*asKeyframe && !kfPrior) {
       if (dBowBrisk_) {
         dBowBrisk_->database.add(featuresImages);
         dBowBrisk_->poseIds.push_back(framesInOut->id());
@@ -1161,29 +1161,6 @@ bool Frontend::dataAssociationAndInitialization(
     //OKVIS_ASSERT_TRUE(Exception, estimator.areLandmarksInFrontOfCameras(), "after stereo")
 
   }
-
-  // // remove outliers, as the last matching step may have introduced some:
-  // switch (distortionType) {
-  // case okvis::cameras::NCameraSystem::RadialTangential: {
-  //   removeOutliers<cameras::PinholeCamera<cameras::RadialTangentialDistortion>>(
-  //     estimator, params.nCameraSystem, framesInOut);
-  //   break;
-  // }
-  // case okvis::cameras::NCameraSystem::Equidistant: {
-  //   removeOutliers<cameras::PinholeCamera<cameras::EquidistantDistortion>>(
-  //     estimator, params.nCameraSystem, framesInOut);
-  //   break;
-  // }
-  // case okvis::cameras::NCameraSystem::RadialTangential8: {
-  //   removeOutliers<okvis::cameras::PinholeCamera<cameras::RadialTangentialDistortion8>>(
-  //     estimator, params.nCameraSystem, framesInOut);
-  //   break;
-  // }
-  // default:
-  //   OKVIS_THROW(Exception, "Unsupported distortion type.")
-  //   break;
-  // }
-
 
   // remove outliers, as the last matching step may have introduced some:
   switch (distortionType) {
@@ -1438,7 +1415,6 @@ int Frontend::matchToMap(Estimator &estimator, const okvis::ViParameters& params
 
   // match
   int ctr = 0;
-  const float distInitVal = std::max(static_cast<float>(superEventParameters_.matching_threshold), briskMatchingThreshold_);
   std::vector<cv::Mat> descriptorPool(params.nCameraSystem.numCameras());
   kinematics::Transformation T_WS1 = estimator.pose(StateId(currentFrameId));
   double reprErr = 0.0;
@@ -1532,9 +1508,10 @@ int Frontend::matchToMap(Estimator &estimator, const okvis::ViParameters& params
         const KeypointIdentifier kid = *obsiter;
 
         // Skip if not same descriptor length (we no not match frame with event keypoints)
-        if (descByteLen != estimator.multiFrame(StateId(kid.frameId))->getDescriptorByteLength(kid.cameraIndex)) {
+        if (numEventCameras_ > 0 && numEventCameras_ < numCameras_ &&
+            descByteLen != estimator.multiFrame(StateId(kid.frameId))->getDescriptorByteLength(kid.cameraIndex)) {
           continue;
-        }        
+        }
 
         // remove some descriptors that are unlikely to match
         const kinematics::Transformation T_SC_old =
@@ -1624,7 +1601,10 @@ int Frontend::matchToMap(Estimator &estimator, const okvis::ViParameters& params
     // multithreaded matching
     const size_t num_matching_threads = size_t(params.frontend.num_matching_threads);
 
-    std::vector<float> distances(numKeypoints,distInitVal);
+    const float distInitVal = multiFrame->getFrameType(im) == Frame::FrameType::Events
+                                ? static_cast<float>(superEventParameters_.matching_threshold)
+                                : briskMatchingThreshold_;
+    std::vector<float> distances(numKeypoints, distInitVal);
     std::vector<LandmarkId> lmIds(numKeypoints);
     AlignedVector<Eigen::Vector4d> hps_W(numKeypoints, Eigen::Vector4d::Zero());
     std::vector<size_t> ctrs(num_matching_threads);
@@ -1677,11 +1657,11 @@ int Frontend::matchToMap(Estimator &estimator, const okvis::ViParameters& params
   MultiFramePtr multiFrame = estimator.multiFrame(StateId(currentFrameId));
   int numInitIter = 2;
   const bool ransacRemoveOutliers = true;
-  bool runRansac = !params.imu.use || params.frontend.ransac_outlier_rejection;
+  bool runRansac = !params.imu.use;
   const double f = 0.5*(multiFrame->geometryAs<CAMERA_GEOMETRY>(0)->focalLengthU()
                         + multiFrame->geometryAs<CAMERA_GEOMETRY>(0)->focalLengthV());
   const double strictReprThreshold = 3.0 + f*0.006;
-  if (runRansac && reprErr > strictReprThreshold) {
+  if (reprErr > strictReprThreshold && params.frontend.ransac_outlier_rejection) {
     if (params.imu.use) {
       LOG(INFO) << "large reprojection error (" << reprErr << "): run RANSAC";
       runRansac = true;
@@ -1693,7 +1673,7 @@ int Frontend::matchToMap(Estimator &estimator, const okvis::ViParameters& params
     const bool ransacSuccess = runRansac3d2d(estimator, multiFrame->cameraSystem(), multiFrame,
                                              runRansac, ransacRemoveOutliers);
     T_WS1 = estimator.pose(StateId(currentFrameId));
-    if (!ransacSuccess) {
+    if (!ransacSuccess && params.frontend.ransac_outlier_rejection) {
       numInitIter += 4;
       secondRansac = true;
     }
@@ -1715,8 +1695,8 @@ int Frontend::matchToMap(Estimator &estimator, const okvis::ViParameters& params
     }
     T_WS1 = estimator.pose(StateId(currentFrameId));
   }
-  if (ctr <= 3 && isInitialized_) {
-    secondRansac = runRansac;
+  if (ctr <= 3 && isInitialized_ && params.frontend.ransac_outlier_rejection) {
+    secondRansac = true;
   }
 
   // now the non-initialised ones
@@ -1737,7 +1717,10 @@ int Frontend::matchToMap(Estimator &estimator, const okvis::ViParameters& params
     // multithreaded matching
     const size_t num_matching_threads = size_t(params.frontend.num_matching_threads);
 
-    std::vector<float> distances(numKeypoints,distInitVal);
+    const float distInitVal = multiFrame->getFrameType(im) == Frame::FrameType::Events
+                                ? static_cast<float>(superEventParameters_.matching_threshold)
+                                : briskMatchingThreshold_;
+    std::vector<float> distances(numKeypoints, distInitVal);
     std::vector<LandmarkId> lmIds(numKeypoints);
     AlignedVector<Eigen::Vector4d> hps_W(numKeypoints, Eigen::Vector4d::Zero());
     std::vector<size_t> ctrs(num_matching_threads);
@@ -1936,8 +1919,8 @@ void Frontend::matchToMapByThread(
       for(int d = 0; d<it->second.descriptors.rows; ++d) {
         float dist;
         if (frameType == Frame::FrameType::Events)  {
-          dist = superevent::cos_distance(descriptorK,
-              it->second.descriptors.ptr<uint8_t>() + d*descByteLen);
+          dist = static_cast<float>(superevent::cos_distance(descriptorK,
+              it->second.descriptors.ptr<uint8_t>() + d*descByteLen));
         } else {
           dist = brisk::Hamming::PopcntofXORed(descriptorK,
               it->second.descriptors.ptr<uint8_t>() + d*descByteLen, 3);
@@ -2031,8 +2014,8 @@ void Frontend::matchToMapByThreadUnitialised(
       for(int d = 0; d<it->second.descriptors.rows; ++d) {
         float dist;
         if (frameType == Frame::FrameType::Events)  {
-          dist = superevent::cos_distance(descriptorK,
-              it->second.descriptors.ptr<uint8_t>() + d*descByteLen);
+          dist = static_cast<float>(superevent::cos_distance(descriptorK,
+              it->second.descriptors.ptr<uint8_t>() + d*descByteLen));
         } else {
           dist = brisk::Hamming::PopcntofXORed(descriptorK,
               it->second.descriptors.ptr<uint8_t>() + d*descByteLen, 3);
@@ -2159,6 +2142,8 @@ int Frontend::matchMotionStereo(Estimator& estimator, const ViParameters &params
       const int descByteLen0 = multiFrame0->getDescriptorByteLength(im);
       const int descByteLen1 = multiFrame1->getDescriptorByteLength(im);
       if (descByteLen0 != descByteLen1) continue;  // We do not match event and frame descriptors
+      const Frame::FrameType frameType = multiFrame0->getFrameType(im);
+      const float matchingThreshold = frameType == Frame::FrameType::Events ? superEventParameters_.matching_threshold : briskMatchingThreshold_;
       const size_t k0Size = multiFrame0->numKeypoints(im);
       const size_t k1Size = multiFrame1->numKeypoints(im);
       const auto camera = multiFrame0->geometryAs<CAMERA_GEOMETRY>(im);
@@ -2187,7 +2172,8 @@ int Frontend::matchMotionStereo(Estimator& estimator, const ViParameters &params
       for (size_t t = 0; t < size_t(params.frontend.num_matching_threads); t++) {
         workers.push_back(std::thread([this, t, k0Size, im, &multiFrame0, &estimator, f0, k1s,
                                       &T_WC0, &T_WC1, &multiFrame1, &olderFrameId, &matchInfos,
-                                       &params, &camera, desc1, descByteLen0]() {
+                                       &params, &camera, desc1, descByteLen0, frameType,
+                                       matchingThreshold]() {
           for(size_t k0 = t; k0 < k0Size; k0 += size_t(params.frontend.num_matching_threads)) {
             uint64_t id0 = multiFrame0->landmarkId(im, k0);
             if(id0) {
@@ -2199,8 +2185,6 @@ int Frontend::matchMotionStereo(Estimator& estimator, const ViParameters &params
               }
             }
 
-            const Frame::FrameType frameType = multiFrame0->getFrameType(im);
-            const float matchingThreshold = frameType == Frame::FrameType::Events ? superEventParameters_.matching_threshold : briskMatchingThreshold_;
             float distances = matchingThreshold;
             bool initialisable = false;
             double quality = 0.0;
@@ -2226,8 +2210,8 @@ int Frontend::matchMotionStereo(Estimator& estimator, const ViParameters &params
               const size_t k1 = k1s[kk];
               float dist;
               if (frameType == Frame::FrameType::Events) {
-                dist = superevent::cos_distance(d0,
-                    desc1.ptr<uint8_t>()+kk*descByteLen0);
+                dist = static_cast<float>(superevent::cos_distance(d0,
+                    desc1.ptr<uint8_t>()+kk*descByteLen0));
               } else {
                 dist = brisk::Hamming::PopcntofXORed(d0,
                     desc1.ptr<uint8_t>()+kk*descByteLen0, 3);
@@ -2395,14 +2379,13 @@ void Frontend::matchStereo(Estimator &estimator, std::shared_ptr<okvis::MultiFra
         const size_t k0Size = multiFrame->numKeypoints(im0);
         const size_t k1Size = multiFrame->numKeypoints(im1);
         if (multiFrame->getDescriptorByteLength(im0) != multiFrame->getDescriptorByteLength(im1)) continue;  // We do not match event and frame descriptors
+        const Frame::FrameType frameType = multiFrame->getFrameType(im0);
+        const float matchingThreshold = frameType == Frame::FrameType::Events ? superEventParameters_.matching_threshold : briskMatchingThreshold_;
         const auto camera0 = multiFrame->geometryAs<CAMERA_GEOMETRY>(im0);
         const auto camera1 = multiFrame->geometryAs<CAMERA_GEOMETRY>(im1);
         const double f0 = 0.5* (camera0->focalLengthU() + camera0->focalLengthV());
         const double f1 = 0.5* (camera1->focalLengthU() + camera1->focalLengthV());
         for(size_t k0 = 0; k0 < k0Size; ++k0) {
-
-          const Frame::FrameType frameType = multiFrame->getFrameType(im0);
-          const float matchingThreshold = frameType == Frame::FrameType::Events ? superEventParameters_.matching_threshold : briskMatchingThreshold_;
           float distances = matchingThreshold;
           bool initialisable=  false;
           Eigen::Vector4d hps_W;
@@ -2411,9 +2394,9 @@ void Frontend::matchStereo(Estimator &estimator, std::shared_ptr<okvis::MultiFra
           for(size_t k1 = 0; k1 < k1Size; ++k1) {
             float dist;
             if (frameType == Frame::FrameType::Events) {
-              dist = superevent::cos_distance(
+              dist = static_cast<float>(superevent::cos_distance(
                   multiFrame->keypointDescriptor(im0, k0),
-                  multiFrame->keypointDescriptor(im1, k1));
+                  multiFrame->keypointDescriptor(im1, k1)));
             } else {
               dist = brisk::Hamming::PopcntofXORed(
                   multiFrame->keypointDescriptor(im0, k0),

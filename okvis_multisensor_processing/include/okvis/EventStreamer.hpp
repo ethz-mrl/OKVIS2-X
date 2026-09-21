@@ -126,8 +126,26 @@ protected: // allows inheritance for unit testing
 
     void clearAllQueues();
     void retrieveEvents();
+
+    /// @brief Pairs the oldest external trigger with the oldest IMU reading and forwards it.
+    /// @warning mutex_ must be held by the caller; it guards extTriggerDeque_.
     bool imuCallbackForExtTrigger();
+
+    /// @brief Pairs the oldest external trigger with the oldest IMU reading, recovering from a missed
+    ///        trigger or a missed IMU reading by dropping whichever of the two ran ahead.
+    /// @warning mutex_ must be held by the caller; it guards extTriggerDeque_.
+    /// @return The synchronised reading, or nullopt if the trigger was dropped and none is available yet.
     std::optional<ImuReading> getSyncedImuMeasurement();
+
+    /// @name Locked accessors for extTriggerDeque_, for use by threads that do not hold mutex_.
+    /// @warning These take mutex_ themselves, so they must NOT be called with it held.
+    /// @{
+    bool triggersEmpty();
+    /// @brief Copies the oldest trigger out. @return False if there is none.
+    bool frontTrigger(ExtTrigger& trigger);
+    /// @brief Drops the oldest trigger, if there is one.
+    void popTrigger();
+    /// @}
     bool writeImuDataCallback(const okvis::Time&, const Eigen::Vector3d&, const Eigen::Vector3d&);
     void imuCallbackFromFileUntilTimeUs(const int64_t);
 
