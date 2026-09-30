@@ -232,45 +232,68 @@ bool Frontend::loadComponent(std::string filename,
                                components_.back().multiFrames_.cend(),
                                [](const auto& multiFrame) {return multiFrame.second->hasEvents();});
 
+  // dBowBrisk_/dBowSE_ are only created for the camera kinds this session has.
+  if ((hasImages && !dBowBrisk_) || (hasEvents && !dBowSE_)) {
+    LOG(ERROR) << "Component " << filename << " has frames this session has no vocabulary for.";
+    components_.pop_back();
+    componentsFixed_.pop_back();
+    return false;
+  }
+
   // create component DBoW
-  if (hasImages) {
-    componentDBowsBrisk_.emplace_back(std::unique_ptr<DBowBrisk>(new DBowBrisk(dBowBrisk_->vocabulary)));
-  }
-  if (hasEvents) {
-    componentDBowsSE_.emplace_back(std::unique_ptr<DBowSE>(new DBowSE(dBowSE_->vocabulary)));
-  }
+  componentDBowsBrisk_.emplace_back(
+      hasImages ? std::unique_ptr<DBowBrisk>(new DBowBrisk(dBowBrisk_->vocabulary)) : nullptr);
+  componentDBowsSE_.emplace_back(
+      hasEvents ? std::unique_ptr<DBowSE>(new DBowSE(dBowSE_->vocabulary)) : nullptr);
 
   // fill component DBoW
   for (const auto &multiFrame : components_.back().multiFrames_) {
+    size_t numKeypointsImages = 0;
+    size_t numKeypointsEvents = 0;
     for (size_t im = 0; im < numCameras_; ++im) {
-      // first get features
-      std::vector<std::vector<uint8_t>> featuresImage;
-      std::vector<std::vector<superevent::SuperEvent::DescriptorDataType_>> featuresEvents;
+      switch (multiFrame.second->getFrameType(im)) {
+        case Frame::FrameType::Image:  numKeypointsImages += multiFrame.second->numKeypoints(im); break;
+        case Frame::FrameType::Events: numKeypointsEvents += multiFrame.second->numKeypoints(im); break;
+        default: break;
+      }
+    }
+    std::vector<std::vector<uint8_t>> featuresImage(numKeypointsImages);
+    std::vector<std::vector<superevent::SuperEvent::DescriptorDataType_>>
+        featuresEvents(numKeypointsEvents);
+
+    // first get features
+    size_t offsetImages = 0;
+    size_t offsetEvents = 0;
+    for (size_t im = 0; im < numCameras_; ++im) {
       const Frame::FrameType frameType = multiFrame.second->getFrameType(im);
       const int descByteLen = multiFrame.second->getDescriptorByteLength(im);
       if (frameType == Frame::FrameType::Image) {
-        featuresImage.resize(multiFrame.second->numKeypoints(im));
         for (size_t k = 0; k < multiFrame.second->numKeypoints(im); ++k) {
-          featuresImage.at(k).resize(descByteLen);
-          memcpy(featuresImage.at(k).data(),
+          featuresImage.at(k + offsetImages).resize(descByteLen);
+          memcpy(featuresImage.at(k + offsetImages).data(),
                   multiFrame.second->keypointDescriptor(im, k),
                   descByteLen);
         }
-        // ... and add:
-        componentDBowsBrisk_.back()->database.add(featuresImage);
-        componentDBowsBrisk_.back()->poseIds.push_back(multiFrame.second->id());
+        offsetImages += multiFrame.second->numKeypoints(im);
       } else if (frameType == Frame::FrameType::Events) {
-        featuresEvents.resize(multiFrame.second->numKeypoints(im));
         for (size_t k = 0; k < multiFrame.second->numKeypoints(im); ++k) {
-          featuresEvents.at(k).resize(descByteLen);
-          memcpy(featuresEvents.at(k).data(),
+          featuresEvents.at(k + offsetEvents).resize(descByteLen);
+          memcpy(featuresEvents.at(k + offsetEvents).data(),
                   multiFrame.second->keypointDescriptor(im, k),
                   descByteLen);
         }
-        // ... and add:
-        componentDBowsSE_.back()->database.add(featuresEvents);
-        componentDBowsSE_.back()->poseIds.push_back(multiFrame.second->id());
+        offsetEvents += multiFrame.second->numKeypoints(im);
       }
+    }
+
+    // ... and add: once per multiframe, to the database of each type it has features for.
+    if (!featuresImage.empty()) {
+      componentDBowsBrisk_.back()->database.add(featuresImage);
+      componentDBowsBrisk_.back()->poseIds.push_back(multiFrame.second->id());
+    }
+    if (!featuresEvents.empty()) {
+      componentDBowsSE_.back()->database.add(featuresEvents);
+      componentDBowsSE_.back()->poseIds.push_back(multiFrame.second->id());
     }
   }
 
@@ -892,15 +915,16 @@ bool Frontend::dataAssociationAndInitialization(
   /*MULTI-SESSION AND MULTI-AGENT*/
   if (!estimator.isLoopClosing() && !estimator.isLoopClosureAvailable()
       && !estimator.needsFullGraphOptimisation() && isInitialized_) {
-        for (uint64_t c = 0; c < std::max(componentDBowsBrisk_.size(), componentDBowsSE_.size()); ++c) {
+    for (uint64_t c = 0; c < components_.size(); ++c) {
       TimerSwitchable matchDBoWTimer0("2.3.0 multi-session and multi-agent place recognition");
       std::vector<std::tuple<StateId, double, bool, bool>> stateIds;
-      
-      if (dBowBrisk_) {
-        getFilteredDBoWResult(componentDBowsBrisk_.at(c), featuresImages, stateIds);
+
+      // null where component c has no features of that type, see loadComponent()
+      if (componentDBowsBrisk_.at(c)) {
+        getFilteredDBoWResult(componentDBowsBrisk_.at(c), featuresImages, stateIds, params.estimator.p_dbow);
       }
-      if (dBowSE_) {
-        getFilteredDBoWResult(componentDBowsSE_.at(c), featuresEvents, stateIds);
+      if (componentDBowsSE_.at(c)) {
+        getFilteredDBoWResult(componentDBowsSE_.at(c), featuresEvents, stateIds, params.estimator.p_dbow);
       }
       matchDBoWTimer0.stop();
 
@@ -918,7 +942,7 @@ bool Frontend::dataAssociationAndInitialization(
           dBowBrisk_ ? dBowBrisk_->poseIds.size() : 0,
           dBowSE_ ? dBowSE_->poseIds.size() : 0);
         if(attempts > std::max(10, int(dbowSize / 20))) break;
-        if (p > 0.4) {
+        if (p > params.estimator.p_dbow) {
           kinematics::Transformation T_Sold_Snew;
           Eigen::Matrix<double, 6, 6> H;
           if (!verifyRecognisedPlace(estimator,
@@ -950,10 +974,10 @@ bool Frontend::dataAssociationAndInitialization(
     std::vector<std::tuple<StateId, double, bool, bool>> stateIds;
 
     if (dBowBrisk_) {
-      getFilteredDBoWResult(dBowBrisk_, featuresImages, stateIds);
+      getFilteredDBoWResult(dBowBrisk_, featuresImages, stateIds, params.estimator.p_dbow);
     }
     if (dBowSE_) {
-      getFilteredDBoWResult(dBowSE_, featuresEvents, stateIds);
+      getFilteredDBoWResult(dBowSE_, featuresEvents, stateIds, params.estimator.p_dbow);
     }
     matchDBoWTimer.stop();
     TimerSwitchable attemptLoopClosureTimer("2.07 attempt loop closure", true);

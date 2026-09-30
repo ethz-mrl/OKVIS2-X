@@ -301,7 +301,30 @@ if(BUILD_APPS)
     PRIVATE
       ${OKVIS_PRIVATE_CXX_FLAGS}
   )
-
+  if(BUILD_EVENT_SUPPORT)
+    # DBoW2 SuperEvent test app
+    add_executable(dbow2_test_se okvis_apps/src/dbow2_test_se.cpp)
+    target_include_directories(dbow2_test_se
+      PRIVATE
+        ${DBoW2_INCLUDE_DIRS}
+        ${TORCH_INCLUDE_DIRS}
+    )
+    target_link_libraries(dbow2_test_se
+      PUBLIC
+        superevent::superevent
+      PRIVATE
+        ${OpenCV_LIBS}
+        Boost::filesystem
+        okvis::Frontend
+        ${TORCH_LIBRARIES}
+    )
+    target_compile_options(dbow2_test_se
+      PUBLIC
+        ${OKVIS_PUBLIC_CXX_FLAGS}
+      PRIVATE
+        ${OKVIS_PRIVATE_CXX_FLAGS}
+    )
+  endif()
 
   # require GeographicLib
   find_package(GeographicLib REQUIRED)

@@ -1,8 +1,9 @@
 <launch>
     <!-- Event sources: one camera serial number per event camera for live streaming, one .raw file
          per event camera (optionally followed by an IMU csv) for playback, or a single dataset
-         directory that is expanded into cam<i>/data.raw plus imu0/data.csv. -->
-    <arg name="event_sources" default="[]"/>
+         directory that is expanded into cam<i>/data.raw plus imu0/data.csv. Space-separated, like
+         the positional arguments of aero_vis_app. -->
+    <arg name="event_sources" default=""/>
     <arg name="event_recording_dir" default=""/>
 
     <arg name="config_filename" default=""/>

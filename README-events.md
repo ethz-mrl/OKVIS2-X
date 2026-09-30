@@ -19,7 +19,6 @@ together with frame cameras, and together with LiDAR submapping.
    * [Dataset playback (`okvis2x_app_synchronous`)](#dataset-playback-okvis2x_app_synchronous)
    * [Real time, standalone (`aero_vis_app`)](#real-time-standalone-aero_vis_app)
    * [Real time, ROS 2 (`aero_vis_node`)](#real-time-ros-2-aero_vis_node)
-   * [Event buffer size (`OPENEB_MAX_RESERVATION_SIZE`)](#event-buffer-size-openeb_max_reservation_size)
 4. [Dataset layout](#dataset-layout)
    * [Preparing a dataset for real-time replay](#preparing-a-dataset-for-real-time-replay)
 5. [What is and is not supported](#what-is-and-is-not-supported)
@@ -91,6 +90,37 @@ cmake --build --preset event
 | `event` | The recommended configuration: `USE_GPU`, `USE_SUPERLITE`, `HAVE_OPENEB`, `HAVE_H5CPP`. |
 | `event-minimal` | No GPU, no TensorRT, no OpenEB, no HDF5 — CPU-only, `.csv` input. Useful to check that things compile; **too slow for real use**, and it cannot run most of the shipped configs (see [resolution constraints](#resolution-constraints)). |
 | `event-ros2` | `event` plus `-DBUILD_ROS2=ON`, required for `aero_vis_node`. |
+
+### Docker
+
+`docker/Dockerfile.dev` builds the whole event stack, so none of the dependencies above have to be
+installed by hand:
+
+```bash
+docker compose -f docker/compose.dev.yaml up okvis2-x-dev-event-gpu
+```
+
+| Build arg | Default | Meaning |
+|---|---|---|
+| `EVENT_BASE` | `dev-full` | Which stage the event layer sits on. `dev-full` carries ROS 2 and realsense, needed for `aero_vis_node`; `dev-torch` is lean and enough for `aero_vis_app`. |
+| `BUILD_JOBS` | `8` | Parallelism of the from-source builds. Budget ~2 GB of RAM per job — an unbounded `--parallel` exhausts a 32 GB machine on librealsense. |
+| `BASE_IMAGE` | CUDA 12.8.1 / Ubuntu 24.04 | See the driver note below. |
+
+Two throwaway stages, `openeb-builder` and `h5cpp-builder`, compile the OpenEB SoA fork and
+[ess-dmsc/h5cpp](https://github.com/ess-dmsc/h5cpp); only their install trees (`/opt/openeb`,
+`/opt/h5cpp`) are carried into `dev-event`, which adds TensorRT on top. Keeping them off
+`/usr/local` also means the build fails if a dependency is ever found by accident rather than
+declared.
+
+**The host driver has to support the base image's CUDA version.** `nvidia-smi` prints the maximum it
+supports; CUDA 12.8 needs driver ≥ 570. A mismatch shows up as
+`Error 804: forward compatibility was attempted on non supported HW`, and cannot be worked around
+from inside the container — either update the driver or lower `BASE_IMAGE` (note that CUDA 12.4
+images are Ubuntu 22.04 / Python 3.10, so the hardcoded `python3.12` paths and the `cu128` wheel
+index need changing with it).
+
+Nothing is copied from the build context, so the `docker/` directory on its own is enough to rebuild
+on another machine.
 
 ### Interactions with other options
 
@@ -182,6 +212,19 @@ Practical consequence: the 424×240 real-time configs (`prophesee_evk4.yaml`, `t
 `tumvieB_rt.yaml`) and `rpg_stereo_rt.yaml` (240×176) **require a SuperLitE build**. They will throw
 at startup under the `event-minimal` preset.
 
+### Event buffer size (`OPENEB_MAX_RESERVATION_SIZE`)
+
+For live streaming with event cameras and `.raw` processing: Every event buffer (`Metavision::EventsSoA`) reserves room for a fixed number of events up front,
+read once at startup from `OPENEB_MAX_RESERVATION_SIZE`. Our OpenEB fork defaults it to
+**50,000,000**.  
+The reservation size needs to be larger than `peak event rate / event_slicing_frequency` to avoid vector reallocation and copying which can fail real-time processing.  
+However, on a memory-limited device such as a Jetson Orin, it might need to be reduced as far as
+your event rate allows. In our drone experiments, we used:
+
+```bash
+export OPENEB_MAX_RESERVATION_SIZE=1000000
+```
+
 ---
 
 ## Running
@@ -244,16 +287,16 @@ ROS.
 # Live stereo EVK4 rig
 ros2 launch okvis aero_vis_node.launch.xml \
     config_filename:=<path-to>/config/events/aero-vis/prophesee_evk4.yaml \
-    event_sources:="['00051953','00051954']"
+    event_sources:="00051953 00051954"
 
 # Replay: one .raw per camera with the IMU csv last, or a single dataset directory
 ros2 launch okvis aero_vis_node.launch.xml config_filename:=<path-to>/okvis2.yaml \
-    event_sources:="['/data/cam0/data.raw','/data/cam1/data.raw','/data/imu0/data.csv']"
+    event_sources:="/data/cam0/data.raw /data/cam1/data.raw /data/imu0/data.csv"
 ```
 
 | Parameter | Meaning |
 |---|---|
-| `event_sources` | The positional sources of `aero_vis_app`: serial numbers, one `.raw` per camera (optionally followed by an IMU csv), or one dataset directory. Serial numbers and paths cannot be mixed. |
+| `event_sources` | The positional sources of `aero_vis_app`, space-separated: serial numbers, one `.raw` per camera (optionally followed by an IMU csv), or one dataset directory. Serial numbers and paths cannot be mixed. |
 | `event_recording_dir` | Record a live session here — the `-r` flag of `aero_vis_app`. |
 | `imu_source` | `local` (default): IMU read by `EventStreamer`, hardware-synced through the trigger input. `ros`: subscribed as `sensor_msgs/Imu` instead — convenient, but it gives up the sub-millisecond event/IMU sync. |
 | `ros_to_event_offset` | `t_ros - t_event` [s], see *Clocks* below. Unset by default. |
@@ -274,19 +317,6 @@ zero, which is only right if the recorder wrote `t_offset_us` into the RAW heade
 node warns, and you should pass `ros_to_event_offset` yourself. It deliberately does not anchor to
 `now()` there, since a bag replayed alongside the recording carries the original capture stamps.
 The trajectory CSV is never shifted: it stays on the event clock, like `aero_vis_app`'s.
-
-### Event buffer size (`OPENEB_MAX_RESERVATION_SIZE`)
-
-For live streaming with event cameras and `.raw` processing: Every event buffer (`Metavision::EventsSoA`) reserves room for a fixed number of events up front,
-read once at startup from `OPENEB_MAX_RESERVATION_SIZE`. Our OpenEB fork defaults it to
-**50,000,000**.  
-The reservation size needs to be larger than `peak event rate / event_slicing_frequency` to avoid vector reallocation and copying which can fail real-time processing.  
-However, on a memory-limited device such as a Jetson Orin, it might need to be reduced as far as
-your event rate allows. In our drone experiments, we used:
-
-```bash
-export OPENEB_MAX_RESERVATION_SIZE=1000000
-```
 
 ---
 

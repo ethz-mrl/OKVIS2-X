@@ -242,6 +242,13 @@ To enable GPU support, use the respective GPU variants.
     docker compose -f docker/compose.dev.yaml up okvis2-x-dev-minimal-gpu
     docker compose -f docker/compose.dev.yaml up okvis2-x-dev-full-gpu
 
+For event processing (AERO-VIS), use
+
+    docker compose -f docker/compose.dev.yaml up okvis2-x-dev-event-gpu
+
+This adds the OpenEB SoA fork, h5cpp and TensorRT. See [README-events.md](README-events.md#docker)
+for the build arguments and the CUDA driver requirement.
+
 #### RealSense FindAnything bring-up (deployment) ####
 
 `okvis2-x-deploy` (in `docker/compose.deploy.yaml`) is a self-contained service: the whole ROS 2 workspace is built into the image (nothing mounted from the host), and the container launches the RealSense component pipeline in FindAnything (`vision_language`) mode on start-up. The OKVIS2-X sources are copied from your currently checked-out working tree, so

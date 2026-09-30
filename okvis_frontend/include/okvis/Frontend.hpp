@@ -413,7 +413,8 @@ private:
   template <typename DBoWType, typename DescriptorType>
   int getFilteredDBoWResult(const std::unique_ptr<DBoWType> &dBow,
                             const std::vector<std::vector<DescriptorType>> &features,
-                            std::vector<std::tuple<StateId, double, bool, bool>> &stateIds) const
+                            std::vector<std::tuple<StateId, double, bool, bool>> &stateIds,
+                            const double dbow_threshold) const
   {
     // If we merge with existing vector, we need to resort it in the end
     bool finalSortingRequired = stateIds.size() > 0;
@@ -436,7 +437,7 @@ private:
       const uint64_t id = dBoWResultOrig[f].Id;
       if (id >= dBoWResult.size())
         continue;
-      if (score < 0.4) {
+      if (score < dbow_threshold) {
         break;
       }
       // check suppressed:

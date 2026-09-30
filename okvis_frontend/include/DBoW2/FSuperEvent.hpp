@@ -24,7 +24,7 @@ namespace superevent{
 // Error message if any event-related stuff is called
 inline void throwMissingSuperEvent() {
   OKVIS_THROW(std::runtime_error,
-    "superevent-runtime not available, rebuild with -DSUPPORT_EVENT_PROCESSING=ON.")
+    "superevent-runtime not available, rebuild with -DBUILD_EVENT_SUPPORT=ON.")
 }
 // Mock functions and variables
 inline double cos_distance(const uint8_t*, const uint8_t*) {

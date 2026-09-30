@@ -19,11 +19,13 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -193,8 +195,37 @@ void AeroVisNode::read_parameters() {
     se_config_filename_.clear();
   }
 
-  event_sources_ = declare_parameter<std::vector<std::string>>(
-      "event_sources", std::vector<std::string>());
+  // Space-separated, like the positional arguments of aero_vis_app. Dynamically typed because
+  // launch_ros dumps parameters to a yaml without quoting, so a lone serial such as "00051953"
+  // reaches the node as a number; restore it as the zero-padded serial string.
+  rcl_interfaces::msg::ParameterDescriptor eventSourcesDescriptor;
+  eventSourcesDescriptor.dynamic_typing = true;
+  const rclcpp::ParameterValue eventSources = declare_parameter(
+      "event_sources", rclcpp::ParameterValue(std::string()), eventSourcesDescriptor);
+  const auto serialToString = [](long long serial) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof(buffer), "%08lld", serial);  // Prophesee serials have 8 digits.
+    return std::string(buffer);
+  };
+  switch (eventSources.get_type()) {
+    case rclcpp::ParameterType::PARAMETER_STRING: {
+      std::istringstream sources(eventSources.get<std::string>());
+      for (std::string source; sources >> source;) {
+        event_sources_.push_back(source);
+      }
+      break;
+    }
+    case rclcpp::ParameterType::PARAMETER_INTEGER:
+      event_sources_ = {serialToString(eventSources.get<int64_t>())};
+      break;
+    case rclcpp::ParameterType::PARAMETER_DOUBLE:
+      event_sources_ = {serialToString(std::llround(eventSources.get<double>()))};
+      break;
+    default:
+      throw std::runtime_error(
+          "ros parameter 'event_sources' must be a space-separated string, e.g. "
+          "\"00051953 00051954\"");
+  }
   if (event_sources_.empty()) {
     throw std::runtime_error(
         "ros parameter 'event_sources' not set; expected either one camera serial number per event "
