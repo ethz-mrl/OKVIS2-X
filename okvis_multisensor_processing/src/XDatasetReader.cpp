@@ -31,10 +31,11 @@
 
 namespace okvis {
 
-XDatasetReader::XDatasetReader(const std::filesystem::path& path, const Duration& deltaT, ViParameters parameters, bool use_lidar,
-                               bool use_stereo_network, bool use_depth, bool use_rgb
+XDatasetReader::XDatasetReader(const std::filesystem::path& path, const Duration& deltaT, ViParameters parameters,
+                               bool use_lidar, bool use_stereo_network, bool use_depth, bool use_rgb
 #ifdef OKVIS_HAVE_SUPEREVENT
-                               , TsGenerator* ts_generator
+                               ,
+                               TsGenerator* ts_generator
 #endif
                                )
     : path_(path),
@@ -90,6 +91,10 @@ XDatasetReader::XDatasetReader(const std::filesystem::path& path, const Duration
     if (isFrameCam(static_cast<CamIdx>(cam_idx))) {
       // event cameras are synchronised through the event slices rather than the frame sync buffer
       sync_cams_.insert(static_cast<CamIdx>(cam_idx));
+    } else {
+      LOG(WARNING) << "Event camera " << static_cast<uint32_t>(cam_idx)
+                   << " is synchronised through the event slices, not the frame sync buffer,"
+                   << " so it does not need to be listed in sync_cameras.";
     }
   }
   for (CamIdx cam_idx = 0; cam_idx < num_cams_; cam_idx++) {
@@ -102,14 +107,17 @@ XDatasetReader::XDatasetReader(const std::filesystem::path& path, const Duration
   }
 
   event_flag_ = !used_event_cams_.empty();
+  OKVIS_ASSERT_FALSE(Exception, network_flag_ && event_flag_,
+                     "Stereo depth (use_stereo_network) with event processing is currently not supported, "
+                     "disable the stereo network or remove the event cameras from the configuration.")
   if (event_flag_) {
 #ifdef OKVIS_HAVE_SUPEREVENT
     OKVIS_ASSERT_TRUE(Exception, ts_generator_,
                       "event cameras are configured, but no time surface generator was passed to the reader")
     event_slicing_frequency_ = parameters.camera.event_slicing_frequency;
-    OKVIS_ASSERT_TRUE(Exception, event_slicing_frequency_ > 0.0,
-                      "event cameras are configured, but camera_parameters.event_slicing_frequency is "
-                          << event_slicing_frequency_)
+    OKVIS_ASSERT_TRUE(
+        Exception, event_slicing_frequency_ > 0.0,
+        "event cameras are configured, but camera_parameters.event_slicing_frequency is " << event_slicing_frequency_)
     event_slice_increment_us_ = static_cast<int64_t>(1e6 / event_slicing_frequency_);
     // The estimator only processes a slice once the IMU covers it by imuTemporalOverlap; the reader streams the IMU
     // that far ahead of a slice before delivering it, since it cannot stream any IMU while waiting for the slice to be
@@ -148,8 +156,7 @@ double XDatasetReader::completion() const {
   return 0.0;
 }
 
-XDatasetReader::CsvInfo XDatasetReader::openCsvFile(const std::filesystem::path& file_path,
-                                                   std::ifstream& file) const {
+XDatasetReader::CsvInfo XDatasetReader::openCsvFile(const std::filesystem::path& file_path, std::ifstream& file) const {
   file.open(file_path);
   OKVIS_ASSERT_TRUE(Exception, file.good(), "no file found at " << file_path)
 
@@ -366,7 +373,7 @@ bool XDatasetReader::openEventStreams() {
     data_paths.emplace_back((path_ / ("cam" + std::to_string(cam_idx)) / "data").string());
   }
   event_loader_ = std::make_unique<superevent::MultiCamEventLoader>(data_paths, event_slicing_frequency_,
-                                                                   ts_generator_->getDownsampleParameters());
+                                                                    ts_generator_->getDownsampleParameters());
   // The chunks keep each recording's own timestamps; the generator adds these offsets, so that the time surface
   // timestamps it reports are in the same time base as the other modalities.
   ts_generator_->setEpochOffsetsMicrosec(event_loader_->getTimeOffsetsMicrosec());
@@ -1017,8 +1024,7 @@ bool XDatasetReader::processNextEventSlice() {
 
   // the estimator drops frames that are not covered by the IMU by imuTemporalOverlap; for event slices such a drop
   // would stall the reader, since the time surface preparation is only unfrozen once a slice is actually processed
-  const bool imu_ready =
-      !imu_flag_ || timestamp > imu_first_timestamp_ + okvis::Duration(okvis::imuTemporalOverlap);
+  const bool imu_ready = !imu_flag_ || timestamp > imu_first_timestamp_ + okvis::Duration(okvis::imuTemporalOverlap);
   if (!imu_ready || timestamp - first_timestamp_ <= delta_t_) {
     ts_generator_->freezeTsPreparation(false);
     pending_frames_ = {};

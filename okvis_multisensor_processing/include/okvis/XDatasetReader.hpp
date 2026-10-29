@@ -19,6 +19,7 @@
 #pragma once
 
 #include <atomic>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -26,13 +27,12 @@
 #include <set>
 #include <thread>
 #include <variant>
-#include <filesystem>
 
 #include <glog/logging.h>
 
 #ifdef OKVIS_HAVE_SUPEREVENT
-#include <superevent/superevent.hpp>
 #include <superevent/event_loaders.hpp>
+#include <superevent/superevent.hpp>
 #endif
 
 #include <okvis/FrameTypedefs.hpp>
@@ -57,9 +57,9 @@ namespace okvis {
  *
  * Event cameras (nCameraSystem.cameraType(i).isEvent) are read through the superevent event loaders instead of a
  * cam<i>/data.csv, and are sliced at camera_parameters.event_slicing_frequency. Event cameras that are not used for
- * SLAM (slam_use: none) are not read at all, since the estimator would discard their slices: at every slice time all events up to
- * that time are fed to the time surface generator and the events callback is invoked. Event cameras are always
- * synchronised with each other; frames of synchronised frame cameras falling into a slice interval are delivered
+ * SLAM (slam_use: none) are not read at all, since the estimator would discard their slices: at every slice time all
+ * events up to that time are fed to the time surface generator and the events callback is invoked. Event cameras are
+ * always synchronised with each other; frames of synchronised frame cameras falling into a slice interval are delivered
  * together with that slice, i.e. through the events callback as well.
  *
  * @warning Make sure to use this in combination with synchronous processing, as there is no throttling of the reading
@@ -88,7 +88,8 @@ class XDatasetReader : public DatasetReaderBase {
                  ViParameters parameters = ViParameters(), bool use_lidar = false, bool use_stereo_network = false,
                  bool use_depth = false, bool use_rgb = false
 #ifdef OKVIS_HAVE_SUPEREVENT
-                 , TsGenerator* ts_generator = nullptr
+                 ,
+                 TsGenerator* ts_generator = nullptr
 #endif
   );
 
@@ -137,7 +138,7 @@ class XDatasetReader : public DatasetReaderBase {
   std::atomic_int counter_processed_imgs_{0}; /**< Number of images read yet */
   size_t num_imgs_{0};                        /**< Total number of images to read */
 
-  Duration delta_t_; /**< starting delay: no data is being streamed before this. */
+  Duration delta_t_;                            /**< starting delay: no data is being streamed before this. */
   static constexpr double image_delay_s_ = 1.0; /**< additional starting delay [s] for images */
 
   std::ifstream imu_file_;   /**< Imu csv file. */
@@ -174,7 +175,7 @@ class XDatasetReader : public DatasetReaderBase {
   CamIdx num_cams_ = std::numeric_limits<CamIdx>::max();      /**< number of cameras */
   CamIdx depth_cam_idx_ = std::numeric_limits<CamIdx>::max(); /**< camera index of depth camera */
   CamIdx rgb_cam_idx_ = std::numeric_limits<CamIdx>::max();   /**< camera index of RGB camera */
-  std::set<CamIdx> sync_cams_;   /**< set of frame camera indices that need to be synced */
+  std::set<CamIdx> sync_cams_;                                /**< set of frame camera indices that need to be synced */
   std::set<CamIdx> event_cams_;      /**< set of all event camera indices; these have no cam<i>/data.csv */
   std::set<CamIdx> used_event_cams_; /**< the event cameras used for SLAM, i.e. the ones being streamed */
 
@@ -238,11 +239,11 @@ class XDatasetReader : public DatasetReaderBase {
   okvis::Time last_imu_timestamp_{};   /**< timestamp of the IMU measurement streamed last */
   okvis::Time imu_stream_start_{};     /**< IMU before this is dropped rather than streamed, see openEventStreams() */
 
-  double event_slicing_frequency_{0.0};   /**< rate [Hz] at which the event stream is sliced */
-  int64_t event_slice_increment_us_{0L};  /**< duration [us] between two event slices */
-  int64_t next_event_slice_us_{0L};       /**< time [us] of the next event slice to stream */
-  int64_t event_start_time_us_{0L};       /**< time [us] of the first event slice */
-  int64_t event_end_time_us_{0L};         /**< time [us] the event streams end (0 if unknown) */
+  double event_slicing_frequency_{0.0};  /**< rate [Hz] at which the event stream is sliced */
+  int64_t event_slice_increment_us_{0L}; /**< duration [us] between two event slices */
+  std::atomic<int64_t> next_event_slice_us_{0L};      /**< time [us] of the next event slice to stream */
+  int64_t event_start_time_us_{0L};      /**< time [us] of the first event slice */
+  int64_t event_end_time_us_{0L};        /**< time [us] the event streams end (0 if unknown) */
   std::map<CamIdx, Timestamped<ImageData>>
       pending_frames_{}; /**< synced frames waiting to be streamed with the next event slice */
 
@@ -255,10 +256,10 @@ class XDatasetReader : public DatasetReaderBase {
 
   /// @brief Information about an opened csv file.
   struct CsvInfo {
-    size_t num_data_lines{0};      /**< number of lines holding data (i.e. excluding the header) */
-    char delimiter{','};           /**< the field delimiter used */
-    double first_timestamp{0.0};   /**< first field of the first data line */
-    double last_timestamp{0.0};    /**< first field of the last data line */
+    size_t num_data_lines{0};    /**< number of lines holding data (i.e. excluding the header) */
+    char delimiter{','};         /**< the field delimiter used */
+    double first_timestamp{0.0}; /**< first field of the first data line */
+    double last_timestamp{0.0};  /**< first field of the last data line */
   };
 
   /**

@@ -1,6 +1,4 @@
 ARG BASE_IMAGE=nvcr.io/nvidia/cuda:12.8.1-devel-ubuntu24.04
-# Which stage the event layer is stacked on: dev-full (with ROS 2) or dev-torch (lean).
-ARG EVENT_BASE=dev-full
 # Parallelism for the from-source builds (librealsense, OpenEB, h5cpp). Unbounded --parallel
 # runs one job per core, which OOMs a 32 GB machine on librealsense's heavier translation units.
 ARG BUILD_JOBS=8
@@ -58,7 +56,74 @@ RUN apt-get update && apt-get --no-install-recommends install -y \
     libopencv-dev \
     && rm -rf /var/lib/apt/lists/*
 
-FROM dev-minimal AS dev-torch
+# ============================================================================
+# Builder stages for the event processing (AERO-VIS) deps of dev-full. See
+# ../README-events.md.
+#   openeb-builder  compiles the OpenEB SoA fork
+#   h5cpp-builder   compiles ess-dmsc/h5cpp
+# Only their install trees are copied into dev-full, so the build-only deps
+# (protobuf-compiler, hdf5-tools, ...) stay out of the image. They depend on
+# dev-minimal alone, so BuildKit builds them in parallel with dev-full.
+# ============================================================================
+
+FROM dev-minimal AS openeb-builder
+
+# OpenEB build deps (https://github.com/ethz-mrl/openeb-soa)
+RUN apt-get update && apt-get --no-install-recommends install -y \
+    build-essential \
+    libboost-all-dev \
+    libusb-1.0-0-dev \
+    libprotobuf-dev protobuf-compiler \
+    libhdf5-dev hdf5-tools \
+    libglew-dev libglfw3-dev \
+    libcanberra-gtk-module \
+    ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+# The SoA fork stores events structure-of-arrays rather than array-of-structures,
+# which is what lets EventStreamer hand slices to the GPU without a repack.
+ARG OPENEB_REF=main
+ARG BUILD_JOBS
+# Installed to /opt/openeb and copied to the *same* path below, so that the
+# installed CMake package files stay valid regardless of relocatability. Keeping
+# it off the default include path also means the build exercises the MetavisionSDK
+# dependency being declared properly rather than found by accident.
+RUN git clone --depth 1 -b ${OPENEB_REF} https://github.com/ethz-mrl/openeb-soa.git /tmp/openeb \
+    && cmake -S /tmp/openeb -B /tmp/openeb/build \
+         -DCMAKE_BUILD_TYPE=Release \
+         -DBUILD_TESTING=OFF \
+         -DBUILD_SAMPLES=OFF \
+         -DCOMPILE_PYTHON3_BINDINGS=OFF \
+         -DCMAKE_INSTALL_PREFIX=/opt/openeb \
+    && cmake --build /tmp/openeb/build --parallel ${BUILD_JOBS} \
+    && cmake --install /tmp/openeb/build \
+    && rm -rf /tmp/openeb
+
+FROM dev-minimal AS h5cpp-builder
+
+# ess-dmsc/h5cpp, the C++ wrapper the .h5 event loader is written against
+# (hdf5::file / hdf5::node). Distinct from the HDF5 C library in libhdf5-dev.
+RUN apt-get update && apt-get --no-install-recommends install -y \
+    build-essential libhdf5-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG H5CPP_REF=master
+ARG BUILD_JOBS
+# H5CPP_CONAN=DISABLE: dependencies come from apt, not conan.
+# H5CPP_BUILD_DOCS defaults to ON and would pull in sphinx/doxygen.
+RUN git clone --depth 1 -b ${H5CPP_REF} https://github.com/ess-dmsc/h5cpp.git /tmp/h5cpp \
+    && cmake -S /tmp/h5cpp -B /tmp/h5cpp/build \
+         -DCMAKE_BUILD_TYPE=Release \
+         -DH5CPP_CONAN=DISABLE \
+         -DH5CPP_DISABLE_TESTS=ON \
+         -DH5CPP_BUILD_DOCS=OFF \
+         -DH5CPP_BUILD_EXAMPLES=OFF \
+         -DCMAKE_INSTALL_PREFIX=/opt/h5cpp \
+    && cmake --build /tmp/h5cpp/build --parallel ${BUILD_JOBS} \
+    && cmake --install /tmp/h5cpp/build \
+    && rm -rf /tmp/h5cpp
+
+FROM dev-minimal AS dev-full
 
 ### Torch
 RUN apt-get update && apt-get install --no-install-recommends -y \
@@ -71,8 +136,6 @@ RUN pip3 install torch torchvision \
 RUN pip3 install tqdm ftfy regex einops --break-system-packages
 ENV Torch_DIR=/usr/local/lib/python3.12/dist-packages/torch
 ENV LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/usr/local/lib/python3.12/dist-packages/torch/lib
-
-FROM dev-torch AS dev-full
 
 ### realsense2
 # deps (https://github.com/realsenseai/librealsense/blob/master/doc/installation.md#install-dependencies)
@@ -114,79 +177,7 @@ RUN echo "source /opt/ros/${ROS_DISTRO}/setup.bash" >> /etc/bash.bashrc
 # statically embedded in librealsense2.so
 ENV LD_PRELOAD=/opt/ros/${ROS_DISTRO}/lib/libfastcdr.so.2
 
-# ============================================================================
-# Event processing (AERO-VIS). See ../README-events.md.
-#
-# Two extra stages, so that event support is opt-in and does not touch the
-# existing images:
-#   openeb-builder  compiles the OpenEB SoA fork; only its install tree is
-#                   carried forward, so the ~GB of build artefacts are dropped
-#   dev-event       adds Metavision SDK + TensorRT + HDF5 on top of EVENT_BASE
-#
-# EVENT_BASE picks what the event layer is stacked on:
-#   dev-full   (default) ROS 2 included -> aero_vis_node, preset `event-ros2`
-#   dev-torch            lean, no ROS 2/realsense -> aero_vis_app, preset `event`
-# ============================================================================
-
-FROM dev-minimal AS openeb-builder
-
-# OpenEB build deps (https://github.com/yannickBurkhardt/openeb-soa)
-RUN apt-get update && apt-get --no-install-recommends install -y \
-    build-essential \
-    libboost-all-dev \
-    libusb-1.0-0-dev \
-    libprotobuf-dev protobuf-compiler \
-    libhdf5-dev hdf5-tools \
-    libglew-dev libglfw3-dev \
-    libcanberra-gtk-module \
-    ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
-
-# The SoA fork stores events structure-of-arrays rather than array-of-structures,
-# which is what lets EventStreamer hand slices to the GPU without a repack.
-ARG OPENEB_REF=main
-ARG BUILD_JOBS
-# Installed to /opt/openeb and copied to the *same* path below, so that the
-# installed CMake package files stay valid regardless of relocatability. Keeping
-# it off the default include path also means the build exercises the MetavisionSDK
-# dependency being declared properly rather than found by accident.
-RUN git clone --depth 1 -b ${OPENEB_REF} https://github.com/yannickBurkhardt/openeb-soa.git /tmp/openeb \
-    && cmake -S /tmp/openeb -B /tmp/openeb/build \
-         -DCMAKE_BUILD_TYPE=Release \
-         -DBUILD_TESTING=OFF \
-         -DBUILD_SAMPLES=OFF \
-         -DCOMPILE_PYTHON3_BINDINGS=OFF \
-         -DCMAKE_INSTALL_PREFIX=/opt/openeb \
-    && cmake --build /tmp/openeb/build --parallel ${BUILD_JOBS} \
-    && cmake --install /tmp/openeb/build \
-    && rm -rf /tmp/openeb
-
-FROM dev-minimal AS h5cpp-builder
-
-# ess-dmsc/h5cpp, the C++ wrapper the .h5 event loader is written against
-# (hdf5::file / hdf5::node). Distinct from the HDF5 C library in libhdf5-dev.
-RUN apt-get update && apt-get --no-install-recommends install -y \
-    build-essential libhdf5-dev \
-    && rm -rf /var/lib/apt/lists/*
-
-ARG H5CPP_REF=master
-ARG BUILD_JOBS
-# H5CPP_CONAN=DISABLE: dependencies come from apt, not conan.
-# H5CPP_BUILD_DOCS defaults to ON and would pull in sphinx/doxygen.
-RUN git clone --depth 1 -b ${H5CPP_REF} https://github.com/ess-dmsc/h5cpp.git /tmp/h5cpp \
-    && cmake -S /tmp/h5cpp -B /tmp/h5cpp/build \
-         -DCMAKE_BUILD_TYPE=Release \
-         -DH5CPP_CONAN=DISABLE \
-         -DH5CPP_DISABLE_TESTS=ON \
-         -DH5CPP_BUILD_DOCS=OFF \
-         -DH5CPP_BUILD_EXAMPLES=OFF \
-         -DCMAKE_INSTALL_PREFIX=/opt/h5cpp \
-    && cmake --build /tmp/h5cpp/build --parallel ${BUILD_JOBS} \
-    && cmake --install /tmp/h5cpp/build \
-    && rm -rf /tmp/h5cpp
-
-FROM ${EVENT_BASE} AS dev-event
-
+### Event processing (AERO-VIS): Metavision SDK + h5cpp + TensorRT
 # Runtime deps of the Metavision SDK, plus the HDF5 C library that h5cpp builds on.
 # -DHAVE_H5CPP=ON needs ess-dmsc/h5cpp itself as well; libhdf5-dev alone is not enough.
 RUN apt-get update && apt-get --no-install-recommends install -y \

@@ -235,19 +235,16 @@ To launch a minimal environment with only the core dependencies of OKVIS2-X (e.g
 
     docker compose -f docker/compose.dev.yaml up okvis2-x-dev-full
 
-for a full environment with torch, realsense and ROS2 support.
+for a full environment with torch, realsense, ROS2 and event processing (AERO-VIS) support.
 
 To enable GPU support, use the respective GPU variants.
 
     docker compose -f docker/compose.dev.yaml up okvis2-x-dev-minimal-gpu
     docker compose -f docker/compose.dev.yaml up okvis2-x-dev-full-gpu
 
-For event processing (AERO-VIS), use
-
-    docker compose -f docker/compose.dev.yaml up okvis2-x-dev-event-gpu
-
-This adds the OpenEB SoA fork, h5cpp and TensorRT. See [README-events.md](README-events.md#docker)
-for the build arguments and the CUDA driver requirement.
+For event processing (AERO-VIS), use `okvis2-x-dev-full-gpu`: it also contains the OpenEB
+SoA fork, h5cpp and TensorRT. See [README-events.md](README-events.md#docker) for the build
+arguments and the CUDA driver requirement.
 
 #### RealSense FindAnything bring-up (deployment) ####
 

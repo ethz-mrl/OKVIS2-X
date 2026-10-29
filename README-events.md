@@ -73,7 +73,7 @@ git submodule update --init --recursive
 | **LibTorch 2.8.0** | SuperEvent inference. Mandatory — event detection is learned. | `-DUSE_NN=ON` |
 | **CUDA GPU** | Realistic throughput. CPU inference works but is far too slow for real time. | `-DUSE_GPU=ON` |
 | **TensorRT 10.11** | *SuperLitE*: quantised `int8` inference, by far the fastest path. | `-DUSE_SUPERLITE=ON` |
-| **OpenEB (SoA fork)** | Live Prophesee cameras **and** `.raw` recordings. See [yannickBurkhardt/openeb-soa](https://github.com/yannickBurkhardt/openeb-soa). | `-DHAVE_OPENEB=ON` |
+| **OpenEB (SoA fork)** | Live Prophesee cameras **and** `.raw` recordings. See [ethz-mrl/openeb-soa](https://github.com/ethz-mrl/openeb-soa). | `-DHAVE_OPENEB=ON` |
 | **H5CPP** | `.h5` / `.hdf5` event sequences. | `-DHAVE_H5CPP=ON` |
 
 `.csv` / `.txt` event sequences need no optional dependency.
@@ -93,22 +93,22 @@ cmake --build --preset event
 
 ### Docker
 
-`docker/Dockerfile.dev` builds the whole event stack, so none of the dependencies above have to be
-installed by hand:
+The `dev-full` image of `docker/Dockerfile.dev` contains the whole event stack, so none of the
+dependencies above have to be installed by hand. Both the `event` and `event-ros2` presets work in
+it:
 
 ```bash
-docker compose -f docker/compose.dev.yaml up okvis2-x-dev-event-gpu
+docker compose -f docker/compose.dev.yaml up okvis2-x-dev-full-gpu
 ```
 
 | Build arg | Default | Meaning |
 |---|---|---|
-| `EVENT_BASE` | `dev-full` | Which stage the event layer sits on. `dev-full` carries ROS 2 and realsense, needed for `aero_vis_node`; `dev-torch` is lean and enough for `aero_vis_app`. |
 | `BUILD_JOBS` | `8` | Parallelism of the from-source builds. Budget ~2 GB of RAM per job — an unbounded `--parallel` exhausts a 32 GB machine on librealsense. |
 | `BASE_IMAGE` | CUDA 12.8.1 / Ubuntu 24.04 | See the driver note below. |
 
 Two throwaway stages, `openeb-builder` and `h5cpp-builder`, compile the OpenEB SoA fork and
 [ess-dmsc/h5cpp](https://github.com/ess-dmsc/h5cpp); only their install trees (`/opt/openeb`,
-`/opt/h5cpp`) are carried into `dev-event`, which adds TensorRT on top. Keeping them off
+`/opt/h5cpp`) are carried into `dev-full`, which also gets TensorRT. Keeping them off
 `/usr/local` also means the build fails if a dependency is ever found by accident rather than
 declared.
 
@@ -196,7 +196,7 @@ How the reduction happens depends on the source:
 |---|---|
 | Live Prophesee camera | Hardware ROI (`I_ROI`) — events outside the sampling grid are never transmitted. |
 | `.csv` / `.h5` dataset | The loader drops events outside the grid while reading. |
-| **`.raw` recording** | **Not supported.** The raw loader cannot mask, and warns. Pre-process instead: convert to `.h5`, or decimate at conversion time with [evt2-dataset-converter](https://github.com/yannickBurkhardt/evt2-dataset-converter). |
+| **`.raw` recording** | **Not supported.** The raw loader cannot mask, and warns. Pre-process instead: convert to `.h5`, or decimate at conversion time with [evt2-dataset-converter](https://github.com/ethz-mrl/evt2-dataset-converter). |
 
 ### Resolution constraints
 
@@ -351,7 +351,7 @@ Extensions are probed in the order `.raw`, `.hdf5`/`.h5`, `.csv`/`.txt`. Rules:
 
 ### Preparing a dataset for real-time replay
 
-[**evt2-dataset-converter**](https://github.com/yannickBurkhardt/evt2-dataset-converter) converts
+[**evt2-dataset-converter**](https://github.com/ethz-mrl/evt2-dataset-converter) converts
 MVSEC, VECtor, TUM-VIE and RPG DAVIS sequences into Prophesee EVT2 `.raw`, so they replay through
 the Metavision SDK as if they came from a live camera — which is what `aero_vis_app` and
 `aero_vis_node` need. It emits exactly the layout above (`cam0/data.raw`, `cam1/data.raw`,

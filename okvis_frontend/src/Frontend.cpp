@@ -528,14 +528,13 @@ bool Frontend::verifyRecognisedPlace(const Estimator &estimator,
     inliers.at(size_t(ransac.inliers_.at(i))) = true;
   }
 
-  // Yannick: I do not understand this check and the magic numbers,
-  // so I'd rather skip it if there are events involved
+  // skip this check for events
   if(!framesInOut->hasEvents()) {
+    static const size_t briskDescriptorLenInBytes = static_cast<size_t>(DBoW2::FBrisk::L);
     // check distinciveness of survived matches
     float sum = 0.0;
     for (size_t im = 0; im < numCameras_; ++im) {
-      // We cannot use a variable size in a Eigen::Dynamic matrix, so the descriptor length must stay hard-coded
-      Eigen::Matrix<float, Eigen::Dynamic, 48 * 8> descriptorMatrix(ransac.inliers_.size(), 48 * 8);
+      Eigen::Matrix<float, Eigen::Dynamic, briskDescriptorLenInBytes * 8> descriptorMatrix(ransac.inliers_.size(), briskDescriptorLenInBytes * 8);
       int inlierCtr = 0;
       int ctr2 = 0;
       for (const auto &match : matches) {
@@ -546,7 +545,7 @@ bool Frontend::verifyRecognisedPlace(const Estimator &estimator,
         const uint8_t *desc = framesInOut->keypointDescriptor(match.first.cameraIndex,
                                                             match.first.keypointIndex);
         if (inliers[ctr2]) {
-          for (size_t b = 0; b < 48; b++) {
+          for (size_t b = 0; b < briskDescriptorLenInBytes; b++) {
             for (size_t c = 0; c < 8; c++) {
               if (desc[b] & (1 << c)) {
                 descriptorMatrix(inlierCtr, b * 8 + c) = 1.0;
@@ -560,8 +559,8 @@ bool Frontend::verifyRecognisedPlace(const Estimator &estimator,
         ctr2++;
       }
       if (inlierCtr > 0) {
-        descriptorMatrix.conservativeResize(inlierCtr, 48 * 8);
-        Eigen::Matrix<float, 1, 48 * 8> stdev
+        descriptorMatrix.conservativeResize(inlierCtr, briskDescriptorLenInBytes * 8);
+        Eigen::Matrix<float, 1, briskDescriptorLenInBytes * 8> stdev
           = ((descriptorMatrix.rowwise() - descriptorMatrix.colwise().mean()).colwise().squaredNorm()
             / (descriptorMatrix.rows() - 1))
               .cwiseSqrt();
@@ -879,8 +878,8 @@ bool Frontend::dataAssociationAndInitialization(
       }
   }
   if (framesInOut->hasImages()) {
-    featuresImages = std::vector<std::vector<uint8_t>>(numKeypointsImages,
-      std::vector<uint8_t>(48));  // TOFIX hard-coding
+    featuresImages = std::vector<DBoW2::FBrisk::TDescriptor>(numKeypointsImages,
+      DBoW2::FBrisk::TDescriptor(DBoW2::FBrisk::L));
   }
   if (framesInOut->hasEvents()) {
     featuresEvents = std::vector<

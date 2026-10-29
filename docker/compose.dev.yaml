@@ -60,19 +60,3 @@ services:
 
   okvis2-x-dev-full-gpu:
     <<: [*dev-full, *use-gpu]
-
-  # Event processing (AERO-VIS). Needs a GPU in practice, so only the GPU
-  # variant is wired up; set EVENT_BASE=dev-torch for a lean image without
-  # ROS 2 and realsense (aero_vis_app only).
-  okvis2-x-dev-event-gpu:
-    <<: [*common, *use-gpu]
-    ipc: host
-    build:
-      <<: *common-build
-      target: dev-event
-      args:
-        BASE_IMAGE: nvcr.io/nvidia/cuda:12.8.1-devel-ubuntu24.04
-        HOST_UID: ${HOST_UID}
-        HOST_GID: ${HOST_GID}
-        BUILD_JOBS: ${BUILD_JOBS:-8}
-        EVENT_BASE: ${EVENT_BASE:-dev-full}
