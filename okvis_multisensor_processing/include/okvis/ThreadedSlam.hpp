@@ -98,16 +98,11 @@ class ThreadedSlam : public ViInterface {
   /// \name Add measurements to the algorithm
   /// \{
   /**
-   * \brief              Add a set of new events.
-   * \param stamp        The event timestamp.
-   * \param eventFlags   Flag to indicate there are events available.
+   * \brief              Trigger the event processing on the time surfaces of all event cameras used for SLAM.
+   * \param stamp        The time surfaces' timestamp, i.e. that of the latest event they contain.
    * \return             Returns true normally. False, if previous one not processed yet.
    */
-  virtual bool addEvents(const okvis::Time & stamp,
-    const std::map<size_t, bool> & eventFlags,
-    const std::map<size_t, cv::Mat> & images = std::map<size_t, cv::Mat>(),
-    const std::map<size_t, cv::Mat> & depthImages = std::map<size_t, cv::Mat>()
-   ) override final;
+  virtual bool triggerEventProcessing(const okvis::Time & stamp) override final;
 
   /**
    * \brief          Add an IMU measurement.
@@ -395,6 +390,7 @@ private:
 
   // processing loop variables:
   bool firstFrame_ = true; ///< Is it the first frame?
+  okvis::Time lastStateTimestamp_; ///< Timestamp of the most recent state added to the estimator.
   ImuMeasurementDeque imuMeasurementDeque_;  ///< Stored IMU measurements to be used next.
   GpsMeasurementDeque gpsMeasurementDeque_;  ///< Stored GPS Measurements to be used next.
   LidarMeasurementDeque lidarMeasurementDeque_;  ///< Stored lidar Measurements to be used next.

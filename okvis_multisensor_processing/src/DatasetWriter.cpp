@@ -131,11 +131,8 @@ bool DatasetWriter::addImuMeasurement(
   return true;
 }
 
-bool DatasetWriter::addEvents(const okvis::Time& /*stamp*/,
-                              const std::map<size_t, bool>& /*eventFlags*/,
-                              const std::map<size_t, cv::Mat>& /*images*/,
-                              const std::map<size_t, cv::Mat>& /*depthImages*/) {
-    LOG(ERROR) << "No addEvents Callback implemented for DatasetWriter.";
+bool DatasetWriter::triggerEventProcessing(const okvis::Time& /*stamp*/) {
+    LOG(ERROR) << "No triggerEventProcessing Callback implemented for DatasetWriter.";
     return false;
 }
 

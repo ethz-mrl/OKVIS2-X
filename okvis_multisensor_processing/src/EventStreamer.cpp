@@ -553,11 +553,7 @@ okvis::Time EventStreamer::processEventChunk() {
     // Add events to callback
     okvis::TimerSwitchable processEventChunk("1.0.2 adding event chunk to callback");
     for (auto& eventsCallback : eventsCallbacks_) {
-        std::map<size_t, bool> eventFlags;
-        for (size_t i = 0; i < numCameras_; ++i) {
-            eventFlags[i] = true;
-        }
-        eventsCallback(t, eventFlags, {}, {});
+        eventsCallback(t);
     }
     processEventChunk.stop();
     

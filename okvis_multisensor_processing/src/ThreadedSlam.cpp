@@ -238,11 +238,8 @@ bool ThreadedSlam::addImages(const okvis::Time & stamp,
   }
 }
 
-// Add new events
-bool ThreadedSlam::addEvents(const okvis::Time & stamp,
-                             const std::map<size_t, bool> & eventFlags,
-                             const std::map<size_t, cv::Mat> & images,
-                             const std::map<size_t, cv::Mat> & depthImages)
+// Trigger the event processing
+bool ThreadedSlam::triggerEventProcessing(const okvis::Time & stamp)
 {
   // remove image delay:
   // timestamp_camera_correct = timestamp_camera - image_delay
@@ -254,37 +251,16 @@ bool ThreadedSlam::addEvents(const okvis::Time & stamp,
   frames.at(0).timeStamp = stampCorrected; // slight hack -- always have the timestamp here.
   bool useFrame = false;
 
-  // Events
-  for(const auto & eFlag : eventFlags) {
-    if(parameters_.nCameraSystem.isCameraConfigured(eFlag.first) && 
-       parameters_.nCameraSystem.cameraType(eFlag.first).isUsed) {
-      frames.at(eFlag.first).measurement.eventFlag = eFlag.second;
-      frames.at(eFlag.first).timeStamp = stampCorrected;
-      frames.at(eFlag.first).sensorId = eFlag.first;
-      frames.at(eFlag.first).measurement.deliversKeypoints = false;
+  // Events: all event cameras used for SLAM, as their time surfaces are always prepared together
+  for(size_t im = 0; im < numCameras; ++im) {
+    if(parameters_.nCameraSystem.isCameraConfigured(im) &&
+       parameters_.nCameraSystem.cameraType(im).isEvent &&
+       parameters_.nCameraSystem.cameraType(im).isUsed) {
+      frames.at(im).measurement.eventFlag = true;
+      frames.at(im).timeStamp = stampCorrected;
+      frames.at(im).sensorId = im;
+      frames.at(im).measurement.deliversKeypoints = false;
       useFrame = true;
-    }
-  }
-
-  // Frames
-  for(const auto & image : images) {
-    if(parameters_.nCameraSystem.isCameraConfigured(image.first) && 
-       parameters_.nCameraSystem.cameraType(image.first).isUsed) {
-      frames.at(image.first).measurement.image = image.second;
-      frames.at(image.first).timeStamp = stampCorrected;
-      frames.at(image.first).sensorId = image.first;
-      frames.at(image.first).measurement.deliversKeypoints = false;
-      useFrame = true;
-    }
-  }
-
-  // Depth
-  for(const auto & depthImage : depthImages) {
-    if(parameters_.nCameraSystem.cameraType(depthImage.first).isUsed) {
-      frames.at(depthImage.first).measurement.depthImage = depthImage.second;
-      frames.at(depthImage.first).timeStamp = stampCorrected;
-      frames.at(depthImage.first).sensorId = depthImage.first;
-      frames.at(depthImage.first).measurement.deliversKeypoints = false;
     }
   }
 
@@ -637,6 +613,14 @@ bool ThreadedSlam::processFrame() {
 
       return false;
     }
+    // states need strictly increasing timestamps, which separately delivered multiframes do not guarantee (e.g. an
+    // event slice stamped exactly like the frames before it)
+    if(multiFrame->timestamp() <= lastStateTimestamp_) {
+      LOG(WARNING) << "dropping multiframe at t=" << multiFrame->timestamp()
+                   << ", it is not newer than the previous state";
+      dropNextFrame(*multiFrame);
+      return true;
+    }
     // now get all relevant IMU measurements we have received thus far
     if(parameters_.imu.use) {
       while(!shutdown_ && imuMeasurementDeque_.back().timeStamp <
@@ -867,6 +851,7 @@ bool ThreadedSlam::processFrame() {
     return true;
   }
   else{
+    lastStateTimestamp_ = multiFrame->timestamp();
 
     // Also add Lidar Measurements as Live Factors; doing it here before the dataAssociationAndInitialization
     // ensures that we can add the factors before the first optimization

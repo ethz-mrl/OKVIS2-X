@@ -417,8 +417,7 @@ void AeroVisNode::init_ros() {
       event_recording_dir_, parameters_.imu, syncParams, eventStreamingParams));
 
   eventStreamer_->setEventsCallback(
-      std::bind(&okvis::ThreadedSlam::addEvents, estimator_.get(), std::placeholders::_1,
-                std::placeholders::_2, std::placeholders::_3, std::placeholders::_4));
+      std::bind(&okvis::ThreadedSlam::triggerEventProcessing, estimator_.get(), std::placeholders::_1));
   if (useStreamerImu) {
     // The locally streamed IMU is already on the event clock, courtesy of the hardware trigger.
     eventStreamer_->setImuCallback(

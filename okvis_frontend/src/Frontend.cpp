@@ -2131,7 +2131,22 @@ int Frontend::matchMotionStereo(Estimator& estimator, const ViParameters &params
       allFrames.erase(id);
     }
   }
+  // use same camera modality (frame or event) as reference
+  const MultiFramePtr currentFrame = estimator.multiFrame(StateId(currentFrameId));
   StateId previousFrameId = estimator.stateIdByAge(1);
+  for(size_t age = 1; age < estimator.numFrames(); ++age) {
+    const StateId id = estimator.stateIdByAge(age);
+    const MultiFramePtr frame = estimator.multiFrame(id);
+    bool sameKind = false;
+    for(size_t im = 0; frame && im < frame->numFrames() && !sameKind; ++im) {
+      sameKind = frame->getFrameType(im) != Frame::FrameType::None
+                 && frame->getFrameType(im) == currentFrame->getFrameType(im);
+    }
+    if(sameKind) {
+      previousFrameId = id;
+      break;
+    }
+  }
   std::vector<std::pair<double, StateId>> overlaps;
   for(auto & id : allFrames) {
     if(id == previousFrameId) {

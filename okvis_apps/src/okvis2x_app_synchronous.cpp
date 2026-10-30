@@ -282,8 +282,7 @@ int main(int argc, char **argv)
                     std::placeholders::_2, std::placeholders::_3));
   if (isEvent) {
     datasetReader->setEventsCallback(
-            std::bind(&okvis::ThreadedSlam::addEvents, estimator, std::placeholders::_1,
-                      std::placeholders::_2, std::placeholders::_3, std::placeholders::_4));
+            std::bind(&okvis::ThreadedSlam::triggerEventProcessing, estimator, std::placeholders::_1));
   }
 
   if(parameters.gps){

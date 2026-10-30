@@ -59,8 +59,8 @@ namespace okvis {
  * cam<i>/data.csv, and are sliced at camera_parameters.event_slicing_frequency. Event cameras that are not used for
  * SLAM (slam_use: none) are not read at all, since the estimator would discard their slices: at every slice time all
  * events up to that time are fed to the time surface generator and the events callback is invoked. Event cameras are
- * always synchronised with each other; frames of synchronised frame cameras falling into a slice interval are delivered
- * together with that slice, i.e. through the events callback as well.
+ * always synchronised with each other. Frames and event slices are delivered separately, through the images and events
+ * callbacks respectively; at equal timestamps, the frames are delivered first.
  *
  * @warning Make sure to use this in combination with synchronous processing, as there is no throttling of the reading
  * process.
@@ -237,15 +237,12 @@ class XDatasetReader : public DatasetReaderBase {
 
   okvis::Duration imu_lookahead_{0.0}; /**< duration the IMU has to cover a frame or slice before it is delivered */
   okvis::Time last_imu_timestamp_{};   /**< timestamp of the IMU measurement streamed last */
-  okvis::Time imu_stream_start_{};     /**< IMU before this is dropped rather than streamed, see openEventStreams() */
 
   double event_slicing_frequency_{0.0};  /**< rate [Hz] at which the event stream is sliced */
   int64_t event_slice_increment_us_{0L}; /**< duration [us] between two event slices */
   std::atomic<int64_t> next_event_slice_us_{0L};      /**< time [us] of the next event slice to stream */
   int64_t event_start_time_us_{0L};      /**< time [us] of the first event slice */
   int64_t event_end_time_us_{0L};        /**< time [us] the event streams end (0 if unknown) */
-  std::map<CamIdx, Timestamped<ImageData>>
-      pending_frames_{}; /**< synced frames waiting to be streamed with the next event slice */
 
 #ifdef OKVIS_HAVE_SUPEREVENT
   TsGenerator* ts_generator_{nullptr}; /**< the time surface generator events are fed into (not owned) */

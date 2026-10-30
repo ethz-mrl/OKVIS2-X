@@ -42,12 +42,8 @@ public:
              const std::map<size_t, cv::Mat> &,
              const std::map<size_t, cv::Mat> &)> ImageCallback;
 
-  /// \brief Callback for receiving events.
-  typedef std::function<
-        bool(const okvis::Time &,
-             const std::map<size_t, bool> &,
-             const std::map<size_t, cv::Mat> &,
-             const std::map<size_t, cv::Mat> &)> EventCallback;
+  /// \brief Callback for triggering the event processing.
+  typedef std::function<bool(const okvis::Time &)> EventCallback;
 
   /// \brief Callback for receiving IMU measurements.
   typedef std::function<

@@ -201,8 +201,7 @@ int main(int argc, char **argv)
         std::bind(&okvis::ThreadedSlam::addImuMeasurement, &estimator,
                   std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
   eventStreamer.setEventsCallback(
-    std::bind(&okvis::ThreadedSlam::addEvents, &estimator, std::placeholders::_1,
-              std::placeholders::_2, std::placeholders::_3, std::placeholders::_4));
+    std::bind(&okvis::ThreadedSlam::triggerEventProcessing, &estimator, std::placeholders::_1));
 
   // start
   okvis::Time startTime = okvis::Time::now();

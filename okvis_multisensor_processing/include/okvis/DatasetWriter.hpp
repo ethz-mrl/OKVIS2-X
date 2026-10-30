@@ -74,19 +74,11 @@ class DatasetWriter : public ViInterface {
                          = std::map<size_t, cv::Mat>()) override final;
 
   /**
-   * \brief              Add a set of new events (not implemented).
-   * \param stamp        The latest event's timestamp.
-   * \param eventFlags   Flag to indicate there are events available.
-   * \param images       (Optional) The images. Can be gray (8UC1) or RGB (8UC3).
-   * \param depthImages  (Optional) The depth images as float32, in [m]
+   * \brief              Trigger the event processing (not implemented).
+   * \param stamp        The time surfaces' timestamp, i.e. that of the latest event they contain.
    * \return             Returns true normally. False, if previous one not processed yet.
    */
-  virtual bool addEvents(const okvis::Time & stamp,
-                         const std::map<size_t, bool> & eventFlags,
-                         const std::map<size_t, cv::Mat> & images
-                         = std::map<size_t, cv::Mat>(),
-                         const std::map<size_t, cv::Mat> & depthImages
-                         = std::map<size_t, cv::Mat>()) override final;
+  virtual bool triggerEventProcessing(const okvis::Time & stamp) override final;
 
   /**
    * \brief          Add an IMU measurement.
