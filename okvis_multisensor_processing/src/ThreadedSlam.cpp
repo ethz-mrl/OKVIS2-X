@@ -541,6 +541,19 @@ bool ThreadedSlam::getNextFrame(MultiFramePtr &multiFrame) {
   return success;
 }
 
+void ThreadedSlam::dropNextFrame(const MultiFrame &multiFrame) {
+  std::vector<okvis::CameraMeasurement> frames;
+  cameraMeasurementsReceived_.PopBlocking(&frames);
+#ifdef OKVIS_HAVE_SUPEREVENT
+  if(multiFrame.hasEvents()) {
+    // the time surface is only released by the event detection, which will not run on this one
+    frontend_.getTsGeneratorRef().freezeTsPreparation(false);
+  }
+#else
+  (void) multiFrame;
+#endif
+}
+
 bool ThreadedSlam::processFrame() {
   MultiFramePtr multiFrame;
   ImuMeasurement imuMeasurement;
@@ -570,8 +583,7 @@ bool ThreadedSlam::processFrame() {
         // that's bad, we have frames without IMU measurements. Discard too old frames
         LOG(WARNING) << "startup: dropping frame because IMU measurements are newer, t="
                      << imuMeasurement.timeStamp;
-        std::vector<okvis::CameraMeasurement> frames;
-        cameraMeasurementsReceived_.PopBlocking(&frames);
+        dropNextFrame(*multiFrame);
         return false;
       }
 

@@ -1096,13 +1096,13 @@ bool Frontend::dataAssociationAndInitialization(
         break; // only consider oldest keyframe match.
       }
     }
-    // if keyframe, we add to relocalisation database
+    // if keyframe, we add to respective relocalisation database
     if(*asKeyframe && !kfPrior) {
-      if (dBowBrisk_) {
+      if (dBowBrisk_ && !featuresImages.empty()) {
         dBowBrisk_->database.add(featuresImages);
         dBowBrisk_->poseIds.push_back(framesInOut->id());
       }
-      if (dBowSE_) {
+      if (dBowSE_ && !featuresEvents.empty()) {
         dBowSE_->database.add(featuresEvents);
         dBowSE_->poseIds.push_back(framesInOut->id());
       }
@@ -1315,6 +1315,7 @@ bool Frontend::doWeNeedANewKeyframe(const Estimator &estimator,
   int unionCount = 0;
 
   size_t numKeypoints = 0;
+  size_t numCamerasWithData = 0;
 
   // go through all the frames and try to match the initialized keypoints
   std::set<uint64_t> lmIds;
@@ -1327,6 +1328,7 @@ bool Frontend::doWeNeedANewKeyframe(const Estimator &estimator,
 
     const size_t numB = currentFrame->numKeypoints(im);
     numKeypoints += numB;
+    numCamerasWithData += currentFrame->getFrameType(im) != Frame::FrameType::None;
     const double radius = double(std::min(rows,cols))*kptrad;
     cv::KeyPoint keypoint;
     for (size_t k = 0; k < numB; ++k) {
@@ -1401,7 +1403,7 @@ bool Frontend::doWeNeedANewKeyframe(const Estimator &estimator,
   overlap = std::min(overlapOthers, overlap);
 
   // take a decision
-  if(numKeypoints < 7 * currentFrame->numFrames()) {
+  if(numKeypoints < 7 * numCamerasWithData) {
     // a respectable keyframe needs some detections...
     return false;
   }
@@ -2818,9 +2820,9 @@ cv::Mat Frontend::drawLoopclosureLandmarks(const MultiFrame& frame, const std::s
   std::vector<cv::Mat> vizImages;
   // Loop over all cameras.
   for (size_t camIdx = 0; camIdx < frame.numFrames(); camIdx ++) {
-    const cv::Mat& image = frame.image(camIdx);
-    cv::Mat vizImage;
-    cv::cvtColor(image, vizImage, cv::COLOR_GRAY2BGR);
+    // old images are released, so they cannot be displayed
+    cv::Mat vizImage = cv::Mat::zeros(
+      int(frame.geometry(camIdx)->imageHeight()), int(frame.geometry(camIdx)->imageWidth()), CV_8UC3);
 
     // Loop over all keypoints.
     for (size_t k = 0; k < frame.numKeypoints(camIdx); ++k) {

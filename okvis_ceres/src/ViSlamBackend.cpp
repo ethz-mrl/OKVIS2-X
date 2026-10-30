@@ -270,6 +270,7 @@ double ViSlamBackend::trackingQuality(StateId id) const
   int unionCount = 0;
   int matchedPoints = 0;
   for (size_t im = 0; im < numFrames; ++im) {
+    if(frame->getFrameType(im) == Frame::FrameType::None) continue; // no data from this camera
     const int rows = frame->geometry(im)->imageHeight()/10;
     const int cols = frame->geometry(im)->imageWidth()/10;  
     const double radius = double(std::min(rows,cols))*kptradius_;
@@ -642,11 +643,16 @@ bool ViSlamBackend::applyStrategy(size_t numKeyframes,
       keyFrameEliminated = true;
       if(maxCoObs == 0) {
         // handle weird case that might happen with (almost) no matches
+        const auto observations = realtimeGraph_.states_.at(minId).observations;
         realtimeGraph_.removeAllObservations(minId);
         // also manage the full graph, if possible
         if(isLoopClosing_ || isLoopClosureAvailable_) {
           touchedStates_.insert(minId);
           affectedFrames.insert(minId);
+          for(const auto & obs : observations) {
+            // the synchronisation only re-copies the observations of touched landmarks
+            touchedLandmarks_.insert(obs.second.landmarkId);
+          }
         } else {
           fullGraph_.removeAllObservations(minId);
         }
@@ -774,11 +780,16 @@ bool ViSlamBackend::applyStrategy(size_t numKeyframes,
       framesToConsider.insert(maxId);
       if(maxCoObs == 0) {
         // handle weird case that might happen with (almost) no matches
+        const auto observations = realtimeGraph_.states_.at(minId).observations;
         realtimeGraph_.removeAllObservations(minId);
         // also manage the full graph, if possible
         if(isLoopClosing_ || isLoopClosureAvailable_) {
           touchedStates_.insert(minId);
           affectedFrames.insert(minId);
+          for(const auto & obs : observations) {
+            // the synchronisation only re-copies the observations of touched landmarks
+            touchedLandmarks_.insert(obs.second.landmarkId);
+          }
         } else {
           fullGraph_.removeAllObservations(minId);
         }
@@ -3083,7 +3094,7 @@ double ViSlamBackend::overlapFraction(const MultiFramePtr frameA,
   // paint detection images and remember matched points
   for(size_t f=0; f<2; ++f) {
     for (size_t im = 0; im < frames[f]->numFrames(); ++im) {
-      if(frames[f]->image(im).empty()) continue;
+      if(frames[f]->getFrameType(im) == Frame::FrameType::None) continue;
       const int rows = frames[f]->geometry(im)->imageHeight()/10;
       const int cols = frames[f]->geometry(im)->imageWidth()/10;
       const double radius = double(std::min(rows,cols))*kptradius_;
@@ -3117,7 +3128,7 @@ double ViSlamBackend::overlapFraction(const MultiFramePtr frameA,
   // draw match images
   for(size_t f=0; f<2; ++f) {
     for (size_t im = 0; im < frames[f]->numFrames(); ++im) {
-      if(frames[f]->image(im).empty()) continue;
+      if(frames[f]->getFrameType(im) == Frame::FrameType::None) continue;
       cv::KeyPoint keypoint;
       const size_t num = frames[f]->numKeypoints(im);
       const int rows = frames[f]->geometry(im)->imageHeight()/10;
@@ -3139,7 +3150,7 @@ double ViSlamBackend::overlapFraction(const MultiFramePtr frameA,
     int intersectionCount = 0;
     int unionCount = 0;
     for (size_t im = 0; im < frames[f]->numFrames(); ++im) {
-      if(frames[f]->image(im).empty()) continue;
+      if(frames[f]->getFrameType(im) == Frame::FrameType::None) continue;
       cv::Mat intersectionMask, unionMask;
       cv::bitwise_and(matchesImg[f].at(im), detectionsImg[f].at(im), intersectionMask);
       cv::bitwise_or(matchesImg[f].at(im), detectionsImg[f].at(im), unionMask);

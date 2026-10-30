@@ -1022,8 +1022,7 @@ bool XDatasetReader::processNextEventSlice() {
   ts_generator_->freezeTsPreparation(true);
   event_reading_timer.stop();
 
-  // the estimator drops frames that are not covered by the IMU by imuTemporalOverlap; for event slices such a drop
-  // would stall the reader, since the time surface preparation is only unfrozen once a slice is actually processed
+  // the estimator drops frames that are not covered by the IMU by imuTemporalOverlap, so don't deliver such slices
   const bool imu_ready = !imu_flag_ || timestamp > imu_first_timestamp_ + okvis::Duration(okvis::imuTemporalOverlap);
   if (!imu_ready || timestamp - first_timestamp_ <= delta_t_) {
     ts_generator_->freezeTsPreparation(false);

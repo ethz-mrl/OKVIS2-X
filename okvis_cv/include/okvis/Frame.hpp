@@ -247,7 +247,7 @@ class Frame
   inline size_t numKeypoints() const;
 
   /// \brief Does the frame contain an image?
-  inline bool hasImage() const {return !image_.empty();}
+  inline bool hasImage() const {return !eventFlag_ && !image_.empty();}
 
   /// \brief Does the frame contain events (check eventFlag)?
   inline bool hasEvents() const {return eventFlag_;}

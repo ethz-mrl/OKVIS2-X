@@ -422,6 +422,13 @@ private:
     DBoW2::QueryResults dBoWResult;
     dBow->database.query(features, dBoWResult, -1); // get all matches
     DBoW2::QueryResults dBoWResultOrig = dBoWResult;
+    // the query only returns the entries sharing a word with the features: add the others with zero score, so that
+    // dBoWResult sorted by id can be indexed by entry id
+    std::set<uint64_t> returnedIds;
+    for (const DBoW2::Result &result : dBoWResultOrig) returnedIds.insert(result.Id);
+    for (uint64_t id = 0; id < dBow->poseIds.size(); ++id) {
+      if (!returnedIds.count(id)) dBoWResult.push_back(DBoW2::Result(id, 0.0));
+    }
     // sort ascending -- we want to match oldest...
     std::sort(dBoWResult.begin(),
               dBoWResult.end(),
@@ -441,13 +448,13 @@ private:
         break;
       }
       // check suppressed:
-      if (suppressedIds.count(f)) {
+      if (suppressedIds.count(id)) {
         continue;
       }
       // check maximum
       bool isMax = true;
       for (int a = std::max(0, int(id) - nonmaxRadius);
-          a <= (std::min(int(numKeyframes-1), int(id) + nonmaxRadius));
+          a <= (std::min(int(dBoWResult.size())-1, int(id) + nonmaxRadius));
           ++a) {
         if (dBoWResult[a].Score > score) {
           isMax = false;
@@ -459,7 +466,7 @@ private:
 
       // suppress
       for (int a = std::max(0, int(id) - nonmaxRadius);
-          a <= (std::min(int(numKeyframes-1), int(id) + nonmaxRadius));
+          a <= (std::min(int(dBoWResult.size())-1, int(id) + nonmaxRadius));
           ++a) {
         suppressedIds.insert(a);
       }

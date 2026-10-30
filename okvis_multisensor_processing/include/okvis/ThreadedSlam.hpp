@@ -280,6 +280,9 @@ private:
   /// \brief Wait (blocking) for next synchronised multiframe.
   bool getNextFrame(MultiFramePtr &multiFrame);
 
+  /// \brief Remove the next multiframe from the queue without processing it.
+  void dropNextFrame(const MultiFrame &multiFrame);
+
   /// \brief Performs the optimisation, publishing&visualisation preps, and marginalisation.
   void optimisePublishMarginalise(MultiFramePtr multiFrame, const Eigen::Vector3d& gyroReading);
 
