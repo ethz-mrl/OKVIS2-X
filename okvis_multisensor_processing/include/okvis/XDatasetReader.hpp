@@ -43,6 +43,8 @@ namespace okvis {
  * camera_parameters.sync_cameras are synchronized using a sync buffer and delivered together in a single callback
  * invocation; this set must contain all cameras used for SLAM. Frames of all other cameras are delivered individually.
  *
+ * The estimator only processes a frame once the IMU covers it by imuTemporalOverlap and blocks the reader until then,
+ * so the IMU is streamed up to frame + imu_lookahead first, across IMU dropouts if need be.
  *
  * @warning Make sure to use this in combination with synchronous processing, as there is no throttling of the reading
  * process.
@@ -187,6 +189,9 @@ class XDatasetReader : public DatasetReaderBase {
   decltype(all_depth_names_)::const_iterator depth_iterator_{}; /**< iterator over depth data */
   std::vector<decltype(all_image_names_)::value_type::const_iterator>
       image_iterators_{}; /**< iterators over image data by camera */
+
+  okvis::Duration imu_lookahead_{0.0}; /**< duration the IMU has to cover a frame before it is delivered */
+  okvis::Time last_imu_timestamp_{};   /**< timestamp of the IMU measurement streamed last */
 
   CamIdx findDepthCamIdx(const ViParameters&);
   CamIdx findRgbCamIdx(const ViParameters&);

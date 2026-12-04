@@ -19,8 +19,10 @@
 #include <opencv2/highgui/highgui.hpp>
 #include <opencv2/imgproc/imgproc.hpp>
 
+#include <okvis/ViInterface.hpp>
 #include <okvis/XDatasetReader.hpp>
 
+#include <algorithm>
 #include <string>
 #include <variant>
 
@@ -72,6 +74,12 @@ XDatasetReader::XDatasetReader(const std::filesystem::path& path, const Duration
                         "camera " << static_cast<uint32_t>(cam_idx)
                                   << " is used for SLAM but missing from camera_parameters.sync_cameras")
     }
+  }
+
+  if (imu_flag_) {
+    // The estimator only processes a frame once the IMU covers its (delay corrected) timestamp by
+    // imuTemporalOverlap, so the reader streams the IMU that far ahead before delivering one.
+    imu_lookahead_ = okvis::Duration(std::max(0.0, okvis::imuTemporalOverlap - parameters.camera.image_delay));
   }
 }
 
@@ -714,6 +722,8 @@ void XDatasetReader::processNextImuData() {
     return;
   }
 
+  last_imu_timestamp_ = next_imu_data_.timestamp;
+
   for (auto& imuCallback : imuCallbacks_) {
     if (imuCallback) {
       imuCallback(next_imu_data_.timestamp, next_imu_data_.data.acc, next_imu_data_.data.gyr);
@@ -780,6 +790,17 @@ void XDatasetReader::processing() {
     if (depth_flag_ && next_timestamp == next_depth_data_.timestamp) {
       processNextDepthData();
       if (!readNextDepthData()) return;
+      continue;
+    }
+
+    bool frame_due = false;
+    for (CamIdx cam_idx = 0; cam_idx < num_cams_ && !frame_due; ++cam_idx) {
+      frame_due = next_timestamp == next_image_data_.at(cam_idx).timestamp;
+    }
+    if (frame_due && imu_flag_ && last_imu_timestamp_ < next_timestamp + imu_lookahead_) {
+      // stream the IMU covering the frame first to avoid deadlock
+      processNextImuData();
+      if (!readNextImuData()) return;
       continue;
     }
 

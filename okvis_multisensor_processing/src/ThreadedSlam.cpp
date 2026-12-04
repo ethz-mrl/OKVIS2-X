@@ -41,9 +41,6 @@ namespace okvis
 
 static const int cameraInputQueueSize = 2;
 
-// overlap of imu data before and after two consecutive frames [seconds]:
-static const double imuTemporalOverlap = 0.02;
-
 
 // Constructor.
 ThreadedSlam::ThreadedSlam(ViParameters &parameters, std::string dBowDir, se::SubMapConfig subMapConfig) :

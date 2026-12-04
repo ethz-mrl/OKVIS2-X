@@ -42,6 +42,9 @@
 /// \brief okvis Main namespace of this package.
 namespace okvis {
 
+/// \brief overlap of imu data before and after two consecutive frames [seconds]
+inline double imuTemporalOverlap = 0.02;
+
 /// \brief Map depth image in [m] to log scale for visualisation / TIF
 /// \param frame The image to be transformed.
 void expImageTransform(cv::Mat& frame);
