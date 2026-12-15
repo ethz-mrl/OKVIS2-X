@@ -19,6 +19,7 @@
 
 <div align="center">
 <h1>FindAnything: Open-Vocabulary and Object-Centric Mapping for Robot Exploration in Any Environment</h1>
+<h2> 🏆 ICRA 2026 Best Paper Award in Robot Perception</h2>
 <a href="https://arxiv.org/abs/2504.08603"><img src="https://img.shields.io/badge/arXiv-2504.08603-blue?style=flat"></a>
 <a href="https://www.youtube.com/watch?v=ovmWyqGhA1o"><img src="https://img.shields.io/badge/YouTube-red?style=flat"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-BSD3-yellow?style=flat"></a>
