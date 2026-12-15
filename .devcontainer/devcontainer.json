@@ -5,6 +5,6 @@
     ],
     "service": "okvis2-x-dev-full-gpu",
     "runServices": ["okvis2-x-dev-full-gpu"],
-    "workspaceFolder": "/ws/src/okvis2-x-private",
+    "workspaceFolder": "/ws/src/okvis2-x",
     "shutdownAction": "stopCompose"
 }
