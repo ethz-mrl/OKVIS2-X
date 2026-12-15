@@ -128,6 +128,10 @@ class Subscriber
   /// @param msg the lidar sensor ROS message
   void lidarCallback(const sensor_msgs::msg::PointCloud2& msg);
 
+  /// @brief The pose measurement callback
+  /// @param msg the pose odometry ROS message
+  void poseCallback(const nav_msgs::msg::Odometry& msg);
+
   /// @brief function that performs the synchronization of the different ir and depth images for the slam system
   void synchronizeData();
 
@@ -149,9 +153,6 @@ class Subscriber
   std::mutex time_mutex_; ///< Lock when accessing time
 
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr gtPoses_;
-  rclcpp::Subscription<geometry_msgs::msg::Transform>::SharedPtr subGoal_;
-  rclcpp::Subscription<geometry_msgs::msg::Transform>::SharedPtr subStartPlannerPose_;
-  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr subExploration_;
   uint16_t im_counter_ = 0;
 
   std::atomic<bool> firstImuReceived_{false};        ///< Set once the first IMU message has arrived.

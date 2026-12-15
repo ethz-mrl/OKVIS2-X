@@ -25,7 +25,6 @@ general:
   voxel_grid_resolution: 0.05
   sensor_error: 0.15 # 1-sigma for obsv. noise [m]
 
-
 map:
   dim:                        [51.2, 51.2, 51.2]
   res:                        0.1

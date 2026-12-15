@@ -406,4 +406,15 @@ void Subscriber::synchronizeData() {
   }
 }
 
+void Subscriber::poseCallback(const nav_msgs::msg::Odometry& msg)
+{
+  okvis::Time t(msg.header.stamp.sec, msg.header.stamp.nanosec);
+  Eigen::Vector3d trans;
+  Eigen::Quaterniond quat(msg.pose.pose.orientation.w, msg.pose.pose.orientation.x, msg.pose.pose.orientation.y, msg.pose.pose.orientation.z);
+  trans << msg.pose.pose.position.x, msg.pose.pose.position.y, msg.pose.pose.position.z;
+  okvis::kinematics::Transformation transform(trans, quat);
+  //seInterface_->addGtPoses(t, transform);
+
+}
+
 } // namespace okvis

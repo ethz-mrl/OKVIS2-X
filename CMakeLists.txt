@@ -230,7 +230,6 @@ option(SE_TEST "Compile the supereight tests" OFF)
 option(SE_APP "Compile the supereight application" OFF)
 add_subdirectory(supereight2)
 
-
 add_subdirectory(okvis_util)
 add_subdirectory(okvis_kinematics)
 add_subdirectory(okvis_time)

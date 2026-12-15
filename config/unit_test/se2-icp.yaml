@@ -1,0 +1,34 @@
+%YAML:1.2
+# SPDX-FileCopyrightText: 2021 Smart Robotics Lab, Imperial College London, Technical University of Munich
+# SPDX-License-Identifier: CC0-1.0
+
+map:
+    dim:                        [32., 32., 32.]
+    res:                        0.03
+
+data:
+
+    # occupancy
+    surface_boundary:           0
+    min_occupancy:              -100
+    max_occupancy:               100
+    log_odd_min:                -5.015
+    log_odd_max:                 5.015
+    fs_integr_scale:            1
+    const_surface_thickness:    false
+    uncertainty_model:          linear
+    tau_min_factor:             3
+    tau_max_factor:             12
+    k_tau:                      0.05
+    sigma_min_factor:           1         # minimum/maximum uncertainty := 3 x sigma_min_factor/sigma_max_factor * voxel_dim
+    sigma_max_factor:           3         # minimum/maximum uncertainty := 3 x sigma_min_factor/sigma_max_factor * voxel_dim
+    k_sigma:                    0.05
+
+sensor:
+    elevation_angles:           []
+    azimuth_angles:             []
+    near_plane:                 0.8
+    far_plane:                  30.0
+    T_BS: [ 0.000296978849837, -0.011967912578783, 0.999928337868304, 0.153370909285713, 0.041823694652730, 0.999053599677944, 0.011945021395426, -0.001288048210477, -0.999124962339125, 0.041817150058900, 0.000797240110283, -0.026316949801306, 0.0, 0.0, 0.0, 1.0 ]  # TUM offices dataset Lidar to body
+    elevation_resolution_angle: 0.1 # only used for ray-based integration [degree]
+    azimuth_resolution_angle:   0.1 # only used for ray-based integration [degree]

@@ -217,8 +217,6 @@ class Publisher
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pubPoseGraph_;
   /// \brief The publisher for aligned points.
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubPointsAlignment_;
-  /// \brief The publisher for the planned path.
-  rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pubPlannedPath_;
   /// \brief The publisher for the slice.
   rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr pubSlice_;
   /// \brief The publisher for matched points from the multi-session SLAM.
@@ -248,7 +246,6 @@ class Publisher
   nav_msgs::msg::Path path_; ///< The path message.
   Eigen::Matrix4d T_SC_; // Tf from Sensor to Camera
   Eigen::Quaterniond q_sc_;
-  
   nav_msgs::msg::Odometry lastOdom_; ///< Last odometry message.
 
   // Submap-related members.

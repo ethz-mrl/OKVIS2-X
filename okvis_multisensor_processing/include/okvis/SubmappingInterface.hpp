@@ -157,6 +157,7 @@ namespace okvis {
 
 
     typedef okvis::threadsafe::Queue<SupereightFrames, Eigen::aligned_allocator<SupereightFrames>> SupereightFrameQueue;
+
     typedef std::function<void(AlignedUnorderedMap<uint64_t, Transformation>,
                                std::unordered_map<uint64_t, std::shared_ptr<SupereightMapType>>,
                                std::shared_ptr<okvis::ObjectMap>)> submapCallback;
@@ -846,7 +847,7 @@ namespace okvis {
 
         float depthScaleFactor_ = 1.0f;
 
-        // Lidar related parameters
+        // Lidar related things
         std::atomic_bool lidarKfDetected_ = false;
         std::atomic_bool forceSubmap_ = false;
         std::atomic_int ratio_streak_ = 0;

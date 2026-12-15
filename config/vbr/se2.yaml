@@ -27,7 +27,6 @@ general:
   # Network depth settings
   use_uncertainty: true
 
-
 map:
   dim:            [51.2, 51.2, 51.2]  # for hand-held sequences
   res:            0.2
