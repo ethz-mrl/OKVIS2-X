@@ -275,7 +275,7 @@ void Okvis2xNetworkNode::init_ros() {
 #if defined(OKVIS_STEREO_NETWORK_PROCESSOR) || \
     defined(OKVIS_DFUSION_NETWORK_PROCESSOR)
   realsense_ = std::make_unique<okvis::Realsense>(
-      okvis::Realsense::SensorType::D455, rgb, rs_rgb_exposure_);
+      rgb, rs_rgb_exposure_);
   realsense_->setIrSize(parameters_.nCameraSystem.cameraGeometry(0)->imageWidth(),
                         parameters_.nCameraSystem.cameraGeometry(0)
                             ->imageHeight());
@@ -292,7 +292,7 @@ void Okvis2xNetworkNode::init_ros() {
   }
 #else
   realsense_ = std::make_unique<okvis::RealsenseRgbd>(
-      okvis::Realsense::SensorType::D455, true, false, rs_emitter_power_,
+      true, false, rs_emitter_power_,
       rs_rgb_exposure_);
 #endif
 

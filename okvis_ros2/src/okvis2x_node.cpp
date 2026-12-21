@@ -235,11 +235,11 @@ void Okvis2xNode::init_ros(const std::string & /*executable_path*/) {
       LOG(INFO) << "No depth camera enabled";
       realsense.reset(
           new okvis::Realsense(
-              okvis::Realsense::SensorType::D455, rgb, rs_rgb_exposure_));
+              rgb, rs_rgb_exposure_));
     } else {
       LOG(INFO) << "Depth camera enabled";
       realsense.reset(
-        new okvis::RealsenseRgbd(okvis::Realsense::SensorType::D455, rgb,
+        new okvis::RealsenseRgbd(rgb,
                                  alignDepthToRgb, rs_emitter_power_,
                                  rs_rgb_exposure_));
       realsense->setIrSize(parameters_.nCameraSystem.cameraGeometry(0)->imageWidth(),

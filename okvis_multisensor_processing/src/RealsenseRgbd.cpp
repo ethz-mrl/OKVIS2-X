@@ -21,12 +21,10 @@
 
 namespace okvis {
 
-RealsenseRgbd::RealsenseRgbd(okvis::Realsense::SensorType sensorType, bool enableRgb, 
+RealsenseRgbd::RealsenseRgbd(bool enableRgb, 
                              bool alignDepthToRgb, double emitterPower, float rgbExposure)
-  : Realsense(sensorType, enableRgb, rgbExposure), alignDepthToRgb_(alignDepthToRgb), 
+  : Realsense(enableRgb, rgbExposure), alignDepthToRgb_(alignDepthToRgb), 
     emitterPower_(emitterPower) {
-  OKVIS_ASSERT_TRUE(Exception, sensorType == okvis::Realsense::SensorType::D455,
-                    "Depth channel not supported")
 }
 
 void RealsenseRgbd::processFrame(const rs2::frame &frame) {

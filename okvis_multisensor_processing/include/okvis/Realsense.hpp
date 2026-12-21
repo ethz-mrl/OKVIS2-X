@@ -44,24 +44,22 @@ public:
   /// @brief The supported sensor types. Only D435i and D455 for now.
   enum class SensorType {
     D435i,
-    D455
+    D455,
+    Unknown
   };
 
-  /// @brief Constructor. Won't start the streaming.
-  /// @param sensorType Specify the sensor type. Only D435i for now.
+  /// @brief Constructor. Won't start the streaming. The sensor type is detected from the device.
   /// @param enableRgb Enable RGB camera?
   /// @param rgbExposure The exposure for the RGB camera. Set to 0.0 to enable auto-exposure.
-  Realsense(SensorType sensorType, bool enableRgb = false, float rgbExposure = 0.0f);
+  Realsense(bool enableRgb = false, float rgbExposure = 0.0f);
 
   /// @brief Alternative constructor. Won't start the streaming.
-  /// @param sensorType Specify the sensor type.
   /// @param enableRgb Enable RGB camera?
   /// @param hasDeviceTimestamps Has kernel patch for device timestamps?
   /// @param rgbSize RGB image size.
   /// @param irSize IR image size.
   /// @param rgbExposure The exposure for the RGB camera. Set to 0.0 to enable auto-exposure.
-  Realsense(SensorType sensorType,
-            bool enableRgb,
+  Realsense(bool enableRgb,
             bool hasDeviceTimestamps,
             const cv::Size& rgbSize,
             const cv::Size& irSize,
@@ -69,10 +67,6 @@ public:
 
   /// @brief Destructor. Will also stop the streaming, if started.
   virtual ~Realsense();
-
-  /// @brief Set the sensor type. Only D435i for now.
-  /// @param sensorType Specify the sensor type.
-  void setSensorType(SensorType sensorType);
 
   /// @brief Manually overwrite flag for supporting metadata retrieval.
   /// @param hasDeviceTimestamps Has kernel patch for device timestamps?
