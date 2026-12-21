@@ -4,7 +4,7 @@
 #define INCLUDE_OKVIS_DEPTHUTILS_HPP
 
 #include <opencv2/core.hpp>
-#include <opencv2/calib3d/calib3d.hpp>
+#include <opencv2/calib3d.hpp>
 
 namespace okvis {
 

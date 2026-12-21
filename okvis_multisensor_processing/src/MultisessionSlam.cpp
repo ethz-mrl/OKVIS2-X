@@ -16,6 +16,7 @@
  * @author Jaehyung Jung
  */
 
+#include <glog/logging.h>
 #include <okvis/MultisessionSlam.hpp>
 
 namespace okvis {

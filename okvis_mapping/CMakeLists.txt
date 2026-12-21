@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.8...3.16)
 
 find_package(Eigen3 REQUIRED)
-find_package(Glog REQUIRED)
+find_package(glog REQUIRED)
 
 set(LIB_NAME okvis_mapping)
 add_library(${LIB_NAME}
@@ -14,11 +14,10 @@ target_include_directories(${LIB_NAME}
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
-    ${GLOG_INCLUDE_DIRS}
 )
 target_link_libraries(${LIB_NAME}
   PUBLIC
-    ${GLOG_LIBRARIES}
+    glog::glog
     Eigen3::Eigen
     SRL::Supereight2
     SRL::Projection

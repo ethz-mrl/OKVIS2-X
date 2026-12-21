@@ -16,6 +16,7 @@
  * @author Stefan Leutenegger
  */
 
+#include <glog/logging.h>
 #include <okvis/ros2/RePublisher.hpp>
 #include <sensor_msgs/image_encodings.hpp>
 #define OKVIS_THRESHOLD_SYNC 0.05 // in seconds

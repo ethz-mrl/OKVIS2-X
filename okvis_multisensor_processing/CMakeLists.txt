@@ -2,8 +2,8 @@ cmake_minimum_required(VERSION 3.8...3.30)
 
 find_package(Boost REQUIRED COMPONENTS filesystem)
 find_package(Eigen3 REQUIRED)
-find_package(Glog REQUIRED)
-find_package(OpenCV REQUIRED core imgcodecs imgproc highgui calib3d)
+find_package(glog REQUIRED)
+find_package(OpenCV REQUIRED COMPONENTS core imgcodecs imgproc highgui ${OpenCV_CALIB3D_COMPONENTS})
 find_package(PCL REQUIRED)
 
 # Generate the configured header file
@@ -44,11 +44,10 @@ target_include_directories(${LIB_NAME}
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
     $<INSTALL_INTERFACE:include>
-    ${GLOG_INCLUDE_DIRS}
     ${PCL_INCLUDE_DIRS}
 )
 target_link_libraries(${LIB_NAME}
-  ${GLOG_LIBRARIES}
+  glog::glog
   ${OpenCV_LIBS}
   Boost::filesystem
   Eigen3::Eigen

@@ -13,6 +13,7 @@
 #ifndef INCLUDE_OKVIS_SUBMAPPINGINTERFACE_HPP
 #define INCLUDE_OKVIS_SUBMAPPINGINTERFACE_HPP
 
+#include <glog/logging.h>
 #include <okvis/ThreadedSlam.hpp>
 #include <okvis/VoxelGridFilter.hpp>
 #include <okvis/SubmappingUtils.hpp>

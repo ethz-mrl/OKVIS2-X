@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.8...3.30)
 
 find_package(Eigen3 REQUIRED)
-find_package(OpenCV REQUIRED core features2d imgproc)
+# OpenCV_FEATURES_COMPONENT is set in the top-level CMakeLists.txt (OpenCV 4/5).
+find_package(OpenCV REQUIRED COMPONENTS core ${OpenCV_FEATURES_COMPONENT} imgproc)
 if(USE_SYSTEM_BRISK)
   find_package(brisk REQUIRED)
 endif()

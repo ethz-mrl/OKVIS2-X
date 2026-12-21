@@ -16,6 +16,7 @@
  * @author Stefan Leutenegger
  */
 
+#include <glog/logging.h>
 #include <iomanip>
 
 #include <opencv2/core/core.hpp>

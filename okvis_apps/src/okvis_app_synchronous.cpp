@@ -17,6 +17,7 @@
  * @author Andreas Forster
  */
 
+#include <glog/logging.h>
 #include <iostream>
 #include <fstream>
 #include <stdlib.h>

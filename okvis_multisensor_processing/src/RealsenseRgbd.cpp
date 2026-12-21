@@ -16,6 +16,7 @@
  * @author Simon Schaefer
  */
 
+#include <glog/logging.h>
 #include <okvis/RealsenseRgbd.hpp>
 
 namespace okvis {

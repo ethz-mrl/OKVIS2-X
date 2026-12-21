@@ -16,6 +16,7 @@
  * @author Simon Boche
  */
 
+#include <glog/logging.h>
 #include <eigen3/Eigen/Core>
 #include <okvis/kinematics/operators.hpp>
 #include <okvis/kinematics/Transformation.hpp>

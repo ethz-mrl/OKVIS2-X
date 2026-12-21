@@ -10,6 +10,7 @@
  * SPDX-License-Identifier: BSD-3-Clause, see LICENESE file for details
  */
 
+#include <glog/logging.h>
 #include <okvis/Processor.hpp>
 #include <okvis/DepthFusionProcessor.hpp>
 

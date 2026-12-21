@@ -19,6 +19,7 @@
  * @author Stefan Leutenegger
  */
 
+#include <glog/logging.h>
 #include <iostream>
 #include <signal.h>
 

@@ -45,6 +45,30 @@ find_package(LAPACK REQUIRED)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 list(APPEND CMAKE_MODULE_PATH "/usr/share/cmake/geographiclib")
 
+# AppleClang has no bundled OpenMP runtime: point FindOpenMP to Homebrew's
+# keg-only libomp (brew install libomp) unless the user set OpenMP_ROOT.
+if(APPLE AND NOT OpenMP_ROOT AND NOT DEFINED ENV{OpenMP_ROOT})
+  foreach(_omp_prefix /opt/homebrew/opt/libomp /usr/local/opt/libomp)
+    if(EXISTS "${_omp_prefix}/include/omp.h")
+      set(OpenMP_ROOT "${_omp_prefix}" CACHE PATH "OpenMP (libomp) install prefix")
+      message(STATUS "Using Homebrew libomp for OpenMP: ${OpenMP_ROOT}")
+      break()
+    endif()
+  endforeach()
+endif()
+
+# OpenCV 5 renamed/split some modules: features2d -> features and
+# calib3d -> geometry + calib + stereo. Resolve the component names once here;
+# the subdirectories use these variables.
+find_package(OpenCV REQUIRED QUIET COMPONENTS core)
+if(OpenCV_VERSION VERSION_LESS 5.0)
+  set(OpenCV_FEATURES_COMPONENT features2d)
+  set(OpenCV_CALIB3D_COMPONENTS calib3d)
+else()
+  set(OpenCV_FEATURES_COMPONENT features)
+  set(OpenCV_CALIB3D_COMPONENTS geometry calib stereo)
+endif()
+
 # Make sure we use Release and warn otherwise
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   message(STATUS "Setting build type to 'Release' as none was specified.")
@@ -248,7 +272,7 @@ endif()
 
 if(BUILD_APPS)
   find_package(Boost REQUIRED COMPONENTS filesystem)
-  find_package(OpenCV REQUIRED core imgcodecs highgui calib3d)
+  find_package(OpenCV REQUIRED COMPONENTS core imgcodecs highgui ${OpenCV_CALIB3D_COMPONENTS})
   if(USE_SYSTEM_BRISK)
     find_package(brisk REQUIRED)
   endif()
@@ -517,6 +541,7 @@ if(BUILD_ROS2)
   find_package(visualization_msgs REQUIRED)
   find_package(nav_msgs REQUIRED)
   find_package(Boost REQUIRED)
+  find_package(glog REQUIRED) # imported targets are directory-scoped: needed here for glog::glog
   find_package(tf2_eigen REQUIRED)
   find_package(tf2_geometry_msgs REQUIRED)
 
@@ -555,7 +580,6 @@ if(BUILD_ROS2)
       $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/okvis_ros2/include>
       $<INSTALL_INTERFACE:include>
     PRIVATE
-      ${GLOG_INCLUDE_DIRS}
   )
   if(USE_NN)
     target_link_libraries(${LIB_NAME}
@@ -573,7 +597,7 @@ if(BUILD_ROS2)
       okvis::Timing
       okvis::Mapping
       okvis::MultisensorProcessing
-      ${GLOG_LIBRARIES}
+      glog::glog
       ${Boost_LIBRARIES} 
       ${PCL_LIBRARIES}
   )

@@ -16,6 +16,7 @@
  * @author Stefan Leutenegger
  */
  
+#include <glog/logging.h>
 #include <limits>
 
 #include <boost/filesystem.hpp>

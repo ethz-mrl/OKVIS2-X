@@ -6,7 +6,8 @@ if(NOT Torch_FOUND)
     find_package(Torch REQUIRED)
 endif()
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${TORCH_CXX_FLAGS}")
-find_package(OpenCV COMPONENTS core imgproc features2d calib3d dnn REQUIRED)
+# OpenCV_*_COMPONENT(S) are set in the top-level CMakeLists.txt (OpenCV 4/5).
+find_package(OpenCV REQUIRED COMPONENTS core imgproc ${OpenCV_FEATURES_COMPONENT} ${OpenCV_CALIB3D_COMPONENTS} dnn)
 
 set(LIB_NAME okvis_deep_learning)
 

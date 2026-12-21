@@ -16,6 +16,7 @@
  * @author Simon Boche
  */
 
+#include <glog/logging.h>
 #include <okvis/LeicaDatasetReader.hpp>
 #include <boost/filesystem.hpp>
 #include <boost/algorithm/string.hpp>

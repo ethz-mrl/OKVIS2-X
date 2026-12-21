@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.8...3.30)
 
 find_package(Eigen3 REQUIRED)
-find_package(Glog REQUIRED)
-find_package(OpenCV REQUIRED calib3d)
+find_package(glog REQUIRED)
+find_package(OpenCV REQUIRED COMPONENTS ${OpenCV_CALIB3D_COMPONENTS})
 
 set(LIB_NAME okvis_common)
 add_library(${LIB_NAME}
@@ -20,7 +20,6 @@ target_include_directories(${LIB_NAME}
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
   PRIVATE
-    ${GLOG_INCLUDE_DIRS}
 )
 target_link_libraries(${LIB_NAME}
   PUBLIC
@@ -31,7 +30,7 @@ target_link_libraries(${LIB_NAME}
     okvis::Util
     ${OpenCV_LIBS}
   PRIVATE
-    ${GLOG_LIBRARIES}
+    glog::glog
 )
 target_compile_features(${LIB_NAME} PUBLIC cxx_std_${OKVIS_CXX_STANDARD})
 target_compile_options(${LIB_NAME}

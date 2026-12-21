@@ -19,6 +19,8 @@
 #ifndef INCLUDE_OKVIS_TRANSFORMATION_HPP_
 #define INCLUDE_OKVIS_TRANSFORMATION_HPP_
 
+#include <cassert> // no longer pulled in by Eigen >= 5
+
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 

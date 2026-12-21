@@ -9,6 +9,7 @@
 * SPDX-License-Identifier: BSD-3-Clause, see LICENESE file for details
 */
 
+#include <glog/logging.h>
 #include <okvis/ObjectMapping.hpp>
 
 #include <opencv2/imgcodecs.hpp> 

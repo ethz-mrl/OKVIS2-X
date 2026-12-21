@@ -13,6 +13,7 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#include <glog/logging.h>
 #include <ceres/sized_cost_function.h>
 #include <ceres/manifold.h>
 #include <ceres/problem.h>
