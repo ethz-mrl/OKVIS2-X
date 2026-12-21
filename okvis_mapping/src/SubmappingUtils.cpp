@@ -133,8 +133,10 @@ bool LidarMotionCompensation::appendTo(const ImuMeasurementDeque & imuMeasuremen
   for (/*imu_iterator_*/; imu_iterator_ != imuMeasurements.end(); ++imu_iterator_) {
     Eigen::Vector3d omega_S_0 = imu_iterator_->measurement.gyroscopes;
     Eigen::Vector3d acc_S_0 = imu_iterator_->measurement.accelerometers;
-    Eigen::Vector3d omega_S_1 = (imu_iterator_ + 1)->measurement.gyroscopes;
-    Eigen::Vector3d acc_S_1 = (imu_iterator_ + 1)->measurement.accelerometers;
+    // check if de-referencing end()
+    const auto itNext = ((imu_iterator_ + 1) == imuMeasurements.end()) ? imu_iterator_ : (imu_iterator_ + 1);
+    Eigen::Vector3d omega_S_1 = itNext->measurement.gyroscopes;
+    Eigen::Vector3d acc_S_1 = itNext->measurement.accelerometers;
 
     // time delta
     okvis::Time nexttime;
@@ -149,7 +151,7 @@ bool LidarMotionCompensation::appendTo(const ImuMeasurementDeque & imuMeasuremen
       double interval = (nexttime - imu_iterator_->timeStamp).toSec(); /// following from here we do an interpolation between IMU measurements
       nexttime = t_end;
       dt = (nexttime - time).toSec();
-      const double r = dt / interval;
+      const double r = (nexttime - imu_iterator_->timeStamp).toSec() / interval;
       omega_S_1 = ((1.0 - r) * omega_S_0 + r * omega_S_1).eval();
       acc_S_1 = ((1.0 - r) * acc_S_0 + r * acc_S_1).eval();
     }

@@ -100,12 +100,14 @@ int ImuError::append(const okvis::kinematics::Transformation& /*T_WS*/,
 
     Eigen::Vector3d omega_S_0 = it->measurement.gyroscopes;
     Eigen::Vector3d acc_S_0 = it->measurement.accelerometers;
-    Eigen::Vector3d omega_S_1 = (it + 1)->measurement.gyroscopes;
-    Eigen::Vector3d acc_S_1 = (it + 1)->measurement.accelerometers;
+    // check if de-referencing end()
+    const auto itNext = ((it + 1) == imuMeasurements.end()) ? it : (it + 1);
+    Eigen::Vector3d omega_S_1 = itNext->measurement.gyroscopes;
+    Eigen::Vector3d acc_S_1 = itNext->measurement.accelerometers;
 
     // time delta
     okvis::Time nexttime;
-    if ((it + 1) == imuMeasurements_.end()) {
+    if ((it + 1) == imuMeasurements.end()) {
       nexttime = t1_;
     } else
       nexttime = (it + 1)->timeStamp;
@@ -115,7 +117,7 @@ int ImuError::append(const okvis::kinematics::Transformation& /*T_WS*/,
       double interval = (nexttime - it->timeStamp).toSec();
       nexttime = t1_;
       dt = (nexttime - time).toSec();
-      const double r = dt / interval;
+      const double r = (nexttime - it->timeStamp).toSec() / interval;
       omega_S_1 = ((1.0 - r) * omega_S_0 + r * omega_S_1).eval();
       acc_S_1 = ((1.0 - r) * acc_S_0 + r * acc_S_1).eval();
     }
@@ -303,8 +305,10 @@ int ImuError::redoPreintegration(const okvis::kinematics::Transformation& /*T_WS
 
     Eigen::Vector3d omega_S_0 = it->measurement.gyroscopes;
     Eigen::Vector3d acc_S_0 = it->measurement.accelerometers;
-    Eigen::Vector3d omega_S_1 = (it + 1)->measurement.gyroscopes;
-    Eigen::Vector3d acc_S_1 = (it + 1)->measurement.accelerometers;
+    // check if de-referencing end()
+    const auto itNext = ((it + 1) == imuMeasurements_.end()) ? it : (it + 1);
+    Eigen::Vector3d omega_S_1 = itNext->measurement.gyroscopes;
+    Eigen::Vector3d acc_S_1 = itNext->measurement.accelerometers;
 
     // time delta
     okvis::Time nexttime;
@@ -318,7 +322,7 @@ int ImuError::redoPreintegration(const okvis::kinematics::Transformation& /*T_WS
       double interval = (nexttime - it->timeStamp).toSec();
       nexttime = t1_;
       dt = (nexttime - time).toSec();
-      const double r = dt / interval;
+      const double r = (nexttime - it->timeStamp).toSec() / interval;
       omega_S_1 = ((1.0 - r) * omega_S_0 + r * omega_S_1).eval();
       acc_S_1 = ((1.0 - r) * acc_S_0 + r * acc_S_1).eval();
     }
@@ -583,8 +587,10 @@ int ImuError::propagation(const okvis::ImuMeasurementDeque & imuMeasurements,
 
     Eigen::Vector3d omega_S_0 = it->measurement.gyroscopes;
     Eigen::Vector3d acc_S_0 = it->measurement.accelerometers;
-    Eigen::Vector3d omega_S_1 = (it + 1)->measurement.gyroscopes;
-    Eigen::Vector3d acc_S_1 = (it + 1)->measurement.accelerometers;
+    // check if de-referencing end()
+    const auto itNext = ((it + 1) == imuMeasurements.end()) ? it : (it + 1);
+    Eigen::Vector3d omega_S_1 = itNext->measurement.gyroscopes;
+    Eigen::Vector3d acc_S_1 = itNext->measurement.accelerometers;
 
     // time delta
     okvis::Time nexttime;
@@ -599,7 +605,7 @@ int ImuError::propagation(const okvis::ImuMeasurementDeque & imuMeasurements,
       double interval = (nexttime - it->timeStamp).toSec();
       nexttime = t_end;
       dt = (nexttime - time).toSec();
-      const double r = dt / interval;
+      const double r = (nexttime - it->timeStamp).toSec() / interval;
       omega_S_1 = ((1.0 - r) * omega_S_0 + r * omega_S_1).eval();
       acc_S_1 = ((1.0 - r) * acc_S_0 + r * acc_S_1).eval();
     }

@@ -487,8 +487,10 @@ bool Propagator::appendTo(const ImuMeasurementDeque & imuMeasurements,
        it != imuMeasurements.end(); ++it) {
     Eigen::Vector3d omega_S_0 = it->measurement.gyroscopes;
     Eigen::Vector3d acc_S_0 = it->measurement.accelerometers;
-    Eigen::Vector3d omega_S_1 = (it + 1)->measurement.gyroscopes;
-    Eigen::Vector3d acc_S_1 = (it + 1)->measurement.accelerometers;
+    // check if de-referencing end()
+    const auto itNext = ((it + 1) == imuMeasurements.end()) ? it : (it + 1);
+    Eigen::Vector3d omega_S_1 = itNext->measurement.gyroscopes;
+    Eigen::Vector3d acc_S_1 = itNext->measurement.accelerometers;
 
     // time delta
     okvis::Time nexttime;
@@ -503,7 +505,7 @@ bool Propagator::appendTo(const ImuMeasurementDeque & imuMeasurements,
       double interval = (nexttime - it->timeStamp).toSec();
       nexttime = t_end;
       dt = (nexttime - time).toSec();
-      const double r = dt / interval;
+      const double r = (nexttime - it->timeStamp).toSec() / interval;
       omega_S_1 = ((1.0 - r) * omega_S_0 + r * omega_S_1).eval();
       acc_S_1 = ((1.0 - r) * acc_S_0 + r * acc_S_1).eval();
     }
@@ -652,8 +654,10 @@ bool BatchedLidarPropagator::appendTo(const ImuMeasurementDeque & imuMeasurement
   for (; imu_iterator_ != imuMeasurements.end(); ++imu_iterator_) {
     Eigen::Vector3d omega_S_0 = imu_iterator_->measurement.gyroscopes;
     Eigen::Vector3d acc_S_0 = imu_iterator_->measurement.accelerometers;
-    Eigen::Vector3d omega_S_1 = (imu_iterator_ + 1)->measurement.gyroscopes;
-    Eigen::Vector3d acc_S_1 = (imu_iterator_ + 1)->measurement.accelerometers;
+    // check if de-referencing end()
+    const auto itNext = ((imu_iterator_ + 1) == imuMeasurements.end()) ? imu_iterator_ : (imu_iterator_ + 1);
+    Eigen::Vector3d omega_S_1 = itNext->measurement.gyroscopes;
+    Eigen::Vector3d acc_S_1 = itNext->measurement.accelerometers;
 
     // time delta
     okvis::Time nexttime;
@@ -668,7 +672,7 @@ bool BatchedLidarPropagator::appendTo(const ImuMeasurementDeque & imuMeasurement
       double interval = (nexttime - imu_iterator_->timeStamp).toSec(); /// following from here we do an interpolation between IMU measurements
       nexttime = t_end;
       dt = (nexttime - time).toSec();
-      const double r = dt / interval;
+      const double r = (nexttime - imu_iterator_->timeStamp).toSec() / interval;
       omega_S_1 = ((1.0 - r) * omega_S_0 + r * omega_S_1).eval();
       acc_S_1 = ((1.0 - r) * acc_S_0 + r * acc_S_1).eval();
     }
