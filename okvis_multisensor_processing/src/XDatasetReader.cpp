@@ -14,6 +14,7 @@
  * @file XDatasetReader.cpp
  * @author Leonard Diederich
  * @author Yannick Burkhardt
+ * @author Sebastián Barbas Laina
  */
 
 #include <opencv2/core/core.hpp>
@@ -162,6 +163,7 @@ XDatasetReader::CsvInfo XDatasetReader::openCsvFile(const std::filesystem::path&
   // count the header lines (not starting with a digit) and the data lines
   CsvInfo info{};
   size_t num_header_lines = 0;
+  size_t next_report = 1000000;
   std::string line;
   while (std::getline(file, line)) {
     if (line.empty()) {
@@ -181,6 +183,10 @@ XDatasetReader::CsvInfo XDatasetReader::openCsvFile(const std::filesystem::path&
     }
     info.last_timestamp = std::stod(line.substr(0, line.find(info.delimiter)));
     ++info.num_data_lines;
+    if (info.num_data_lines >= next_report) {
+      std::cerr << "\rProcessed " << info.num_data_lines << " lines" << std::flush;
+      next_report += 1000000;       // report every ~1M lines
+    }
   }
 
   // set reading position to the first data line
