@@ -1,0 +1,20 @@
+# Makes the stereo Replica sequences (docker/make_stereo.py, CPU only).
+# See the header of ../Dockerfile for the usage.
+FROM mambaorg/micromamba:2.0.5-ubuntu22.04
+USER root
+RUN apt-get -o Acquire::Retries=10 update \
+ && apt-get -o Acquire::Retries=10 install -y --no-install-recommends \
+      libegl1 libgl1 libglvnd0 libopengl0 \
+ && rm -rf /var/lib/apt/lists/*
+RUN micromamba create -y -n sim --override-channels -c conda-forge -c aihabitat \
+      python=3.8 "numpy<1.24" "pillow<10" \
+      habitat-sim=0.2.2=py3.8_headless_linux_011191f65f37587f5a5452a93d840b5684593a00 \
+ && micromamba clean -a -y
+RUN /opt/conda/envs/sim/bin/pip install --no-cache-dir --retries 20 opencv-python-headless==4.5.5.64
+WORKDIR /okvis
+COPY tools/replica-imap-stereo.py tools/replica-imap-stereo.py
+COPY docker/make_stereo.py docker/make_stereo.py
+ENV PATH=/opt/conda/envs/sim/bin:$PATH HOME=/tmp MAGNUM_LOG=quiet GLOG_minloglevel=2 LIBGL_ALWAYS_SOFTWARE=1
+USER 1000
+ENTRYPOINT []
+CMD ["python", "docker/make_stereo.py", "/data"]
